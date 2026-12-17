@@ -326,6 +326,8 @@ class MainActivity : Activity() {
     @Volatile private var mediaVideoPlaying = false
     private var mediaReceiverRegistered = false
     private var notificationPermissionAsked = false
+    private var detectedVideoUrl: String? = null
+    private var videoQuickButton: TextView? = null
     private val mediaControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.getStringExtra(MediaPlaybackService.EXTRA_CONTROL) ?: return
@@ -338,7 +340,7 @@ class MainActivity : Activity() {
 
     private val feedbackUrl = "https://www.facebook.com/share/1CSSRcHBTv/"
     private val homeUrl = "https://aether.local/"
-    private val dohUrl = "https://dns.adguard-dns.com/dns-query"
+    private val dohUrl: String get() = when (prefs.getString("secure_dns_provider", "adguard")) { "cloudflare" -> "https://cloudflare-dns.com/dns-query"; "google" -> "https://dns.google/dns-query"; else -> "https://dns.adguard-dns-query" }
 
     private val engines = listOf(
         Pair("Google", "https://www.google.com/search?q="),
@@ -2681,6 +2683,121 @@ window.vxFeedErr=function(){
             .show()
     }
 
+
+    private fun prefBool(key: String, def: Boolean = false) = prefs.getBoolean(key, def)
+
+    private fun applyPrivacySettings(w: WebView) {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(prefBool("cookie_control", true))
+        cm.setAcceptThirdPartyCookies(w, prefBool("third_party_cookies", false))
+        w.settings.safeBrowsingEnabled = prefBool("safe_browsing", true)
+        w.settings.javaScriptCanOpenWindowsAutomatically = !prefBool("popup_blocker", true)
+        w.settings.setSupportMultipleWindows(!prefBool("popup_blocker", true))
+        if (prefBool("fingerprint_protection", false)) {
+            w.settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        }
+    }
+
+    private fun showPrivacySettings() {
+        val labels = arrayOf("Block known trackers", "Accept cookies", "Allow third-party cookies", "HTTPS-only navigation", "Fingerprinting reduction", "Clipboard read warning", "Warn before sending passwords over HTTP", "Block pop-up windows", "Google Safe Browsing", "Auto-clear history when app closes")
+        val keys = arrayOf("tracker_blocking", "cookie_control", "third_party_cookies", "https_only", "fingerprint_protection", "clipboard_warn", "password_warn", "popup_blocker", "safe_browsing", "auto_clear_history")
+        val defaults = booleanArrayOf(true, true, false, false, false, true, true, true, true, false)
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], defaults[i]) }
+        AlertDialog.Builder(this).setTitle("Privacy & Security")
+            .setMultiChoiceItems(labels, checked) { _, i, value ->
+                prefs.edit().putBoolean(keys[i], value).apply()
+                if (i == 0) dnsCache.clear()
+                tabs.forEach { applyPrivacySettings(it); if (i == 1 || i == 2) it.reload() }
+                tabs.getOrNull(cur)?.let { installPrivacyGuards(it) }
+            }
+            .setNeutralButton("Secure DNS") { _, _ -> showDnsProviderSettings() }
+            .setPositiveButton("Clear data") { _, _ -> showClearDataCategories() }
+            .setNegativeButton("Done", null).show()
+    }
+
+    private fun showDnsProviderSettings() {
+        val names = arrayOf("AdGuard DNS", "Cloudflare DNS", "Google DNS")
+        val values = arrayOf("adguard", "cloudflare", "google")
+        val current = values.indexOf(prefs.getString("secure_dns_provider", "adguard")).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Secure DNS provider")
+            .setSingleChoiceItems(names, current) { d, which ->
+                prefs.edit().putString("secure_dns_provider", values[which]).apply()
+                dnsCache.clear()
+                d.dismiss()
+                toast(names[which] + " selected")
+            }
+            .setNeutralButton("Android Private DNS status") { _, _ ->
+                val mode = Settings.Global.getString(contentResolver, "private_dns_mode") ?: "unknown"
+                val provider = Settings.Global.getString(contentResolver, "private_dns_specifier") ?: "Not specified"
+                AlertDialog.Builder(this).setTitle("Android Private DNS")
+                    .setMessage("Mode: " + mode + "\nProvider: " + provider + "\nAether DNS-over-HTTPS is separate from Android Private DNS.")
+                    .setPositiveButton("OK", null).show()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showClearDataCategories() {
+        val labels = arrayOf("Browsing history", "Search history", "Cookies", "Cached files", "Form data", "Saved download list")
+        val checked = booleanArrayOf(true, true, false, true, false, false)
+        AlertDialog.Builder(this).setTitle("Clear browsing data")
+            .setMultiChoiceItems(labels, checked) { _, i, value -> checked[i] = value }
+            .setPositiveButton("Clear selected") { _, _ ->
+                if (checked[0]) { webHist.clear(); saveWebHist() }
+                if (checked[1]) { searchHist.clear(); saveSearchHist() }
+                if (checked[2]) CookieManager.getInstance().removeAllCookies(null)
+                if (checked[3]) tabs.forEach { it.clearCache(true) }
+                if (checked[4]) tabs.forEach { it.clearFormData() }
+                if (checked[5]) { downloadHist.clear(); saveDownloads() }
+                WebStorage.getInstance().deleteAllData()
+                toast("Selected data cleared")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun installPrivacyGuards(w: WebView) {
+        val clipboard = prefBool("clipboard_warn", true)
+        val password = prefBool("password_warn", true)
+        val fingerprint = prefBool("fingerprint_protection", false)
+        val script = "(function(){if(window.__aetherPrivacyGuards)return;window.__aetherPrivacyGuards=1;" +
+            "if(" + clipboard + "){try{if(navigator.clipboard&&navigator.clipboard.readText){const old=navigator.clipboard.readText.bind(navigator.clipboard);navigator.clipboard.readText=()=>confirm('Allow this website to read your clipboard?')?old():Promise.reject(new Error('Denied'));}}catch(e){}}" +
+            "if(" + password + "&&location.protocol==='http:'){document.addEventListener('submit',e=>{if(e.target&&e.target.querySelector('input[type=password]')&&!confirm('This page is not secure. Send your password over HTTP?'))e.preventDefault();},true);}" +
+            "if(" + fingerprint + "){try{Object.defineProperty(navigator,'hardwareConcurrency',{get:()=>4});Object.defineProperty(navigator,'deviceMemory',{get:()=>4});}catch(e){}}" +
+            "})();"
+        w.evaluateJavascript(script, null)
+    }
+
+    private fun showDownloadSettings() {
+        val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs")
+        val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check")
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], i != 1) }
+        AlertDialog.Builder(this).setTitle("Downloads")
+            .setMultiChoiceItems(labels, checked) { _, i, value -> prefs.edit().putBoolean(keys[i], value).apply() }
+            .setPositiveButton("Done", null).show()
+    }
+
+    private fun showUiSettings() {
+        val labels = arrayOf("Show Home button", "Show New Tab button", "Show Tabs button", "Show Menu button", "Place toolbar at bottom", "Animate tab switching")
+        val keys = arrayOf("toolbar_home", "toolbar_new_tab", "toolbar_tabs", "toolbar_menu", "toolbar_bottom", "tab_animation")
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], true) }
+        AlertDialog.Builder(this).setTitle("UI & Navigation")
+            .setMultiChoiceItems(labels, checked) { _, i, value ->
+                prefs.edit().putBoolean(keys[i], value).apply()
+                if (i < 4) applyToolbarVisibility()
+                if (i == 4 && ::toolbarGroup.isInitialized) {
+                    val lp = toolbarGroup.layoutParams as FrameLayout.LayoutParams
+                    lp.gravity = if (value) Gravity.BOTTOM else Gravity.TOP
+                    toolbarGroup.layoutParams = lp
+                    toolbarGroup.translationY = 0f
+                }
+            }.setPositiveButton("Done", null).show()
+    }
+
+    private fun applyToolbarVisibility() {
+        if (!::homeBtn.isInitialized) return
+        homeBtn.visibility = if (prefBool("toolbar_home", true)) View.VISIBLE else View.GONE
+        plusBtn.visibility = if (prefBool("toolbar_new_tab", true)) View.VISIBLE else View.GONE
+        tabsBtn.visibility = if (prefBool("toolbar_tabs", true)) View.VISIBLE else View.GONE
+        menuBtn.visibility = if (prefBool("toolbar_menu", true)) View.VISIBLE else View.GONE
+    }
+
     private fun showToolbox() {
         dismissToolbox()
         val panel = ScrollView(this)
@@ -2704,6 +2821,10 @@ window.vxFeedErr=function(){
         panel.addView(col)
         val tools = listOf(
             Tool(28, "Homepage Settings", "Shortcuts, Discover & background") { showHomepageSettings() },
+            Tool(18, "Privacy & Security", "Trackers, cookies, HTTPS & site safety") { showPrivacySettings() },
+            Tool(19, "Video & Media", "Video detection, capture & playback") { showVideoSettings() },
+            Tool(20, "Downloads Settings", "Naming and download preferences") { showDownloadSettings() },
+            Tool(22, "UI & Navigation", "Toolbar position, buttons & transitions") { showUiSettings() },
             Tool(27, "Theme", "Purple, Light & OLED Dark") { showThemeDialog() },
             Tool(10, "Ad Blocker", "AdGuard DNS: " + onOff(adblock)) { adblock = !adblock; tabs[cur].reload(); dismissToolbox() },
             Tool(11, "Incognito Mode", "Browse privately") { dismissToolbox(); newTab("home", true) },
