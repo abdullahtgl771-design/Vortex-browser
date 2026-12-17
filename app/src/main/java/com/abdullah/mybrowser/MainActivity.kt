@@ -1924,7 +1924,7 @@ body[data-theme="oled"]{--bg:#000;--text:#f6f4ff;--muted:#aaa5b8;--surface:#1010
 body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 .waves{position:fixed;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .wrap{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;padding:42px 16px 40px}
-.glass{background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.glass{background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.18);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .a1{animation:up .6s .02s both}.a2{animation:up .6s .10s both}.a3{animation:up .6s .18s both}.a4{animation:up .6s .26s both}.a5{animation:up .6s .34s both}
 .logo{font-size:30px;font-weight:600;letter-spacing:10px;padding-left:10px;color:var(--text)}
