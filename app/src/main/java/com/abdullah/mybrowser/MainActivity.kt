@@ -2771,6 +2771,94 @@ window.vxFeedErr=function(){
         w.evaluateJavascript(script, null)
     }
 
+
+    private fun showVideoSettings() {
+        val labels = arrayOf("Detect direct video files and show download button", "Background audio", "Video screenshot", "Enable A-B repeat controls", "Audio-only playback mode")
+        val keys = arrayOf("video_download_detect", "background_audio", "video_screenshot", "video_ab_repeat", "video_audio_only")
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], true) }
+        AlertDialog.Builder(this).setTitle("Video & Media")
+            .setMultiChoiceItems(labels, checked) { _, i, value ->
+                prefs.edit().putBoolean(keys[i], value).apply()
+                if (i == 1) backgroundAudioEnabled = value
+                if (i == 0 && !value) { detectedVideoUrl = null; refreshVideoQuickButton() }
+                if (i == 0 && value) tabs.getOrNull(cur)?.let { installMediaMonitor(it) }
+            }
+            .setNeutralButton("Video tools") { _, _ -> showVideoQuickActions() }
+            .setPositiveButton("Playback speed") { _, _ ->
+                val options = arrayOf("0.5×", "1×", "1.25×", "1.5×", "2×")
+                AlertDialog.Builder(this).setTitle("Playback speed")
+                    .setItems(options) { _, n -> videoJs("var v=document.querySelector('video');if(v)v.playbackRate=" + floatArrayOf(0.5f,1f,1.25f,1.5f,2f)[n] }.show()
+            }.setNegativeButton("Done", null).show()
+    }
+
+    private fun refreshVideoQuickButton() {
+        if (!::container.isInitialized) return
+        videoQuickButton?.let { if (it.parent === container) container.removeView(it) }
+        videoQuickButton = null
+        if (!prefBool("video_download_detect", true) || detectedVideoUrl.isNullOrBlank()) return
+        val button = TextView(this)
+        button.text = "↓  Video"
+        button.textSize = 13f
+        button.setTextColor(Color.WHITE)
+        button.gravity = Gravity.CENTER
+        button.setPadding(dp(16), dp(10), dp(16), dp(10))
+        button.background = glass(22, 0xE8, 0xD0)
+        button.elevation = dp(10).toFloat()
+        button.setOnClickListener { showVideoQuickActions() }
+        val params = FrameLayout.LayoutParams(wc, wc, Gravity.BOTTOM or Gravity.END)
+        params.setMargins(0, 0, dp(18), dp(22))
+        container.addView(button, params)
+        videoQuickButton = button
+    }
+
+    private fun showVideoQuickActions() {
+        val url = detectedVideoUrl
+        val labels = arrayOf("Download detected video", "Capture video screenshot", "Toggle video loop", "Toggle audio-only mode", "Set A-B repeat")
+        AlertDialog.Builder(this).setTitle("Video tools").setItems(labels) { _, which ->
+            when (which) {
+                0 -> if (!url.isNullOrBlank()) startDownload(url, tabs.getOrNull(cur)?.settings?.userAgentString, null, "video/*") else toast("No direct video URL detected")
+                1 -> captureVideoFrame()
+                2 -> videoJs("var v=document.querySelector('video');if(v)v.loop=!v.loop")
+                3 -> {
+                    if (!prefBool("video_audio_only", true)) { toast("Enable Audio-only mode in Video & Media settings"); return@setItems }
+                    videoJs("var v=document.querySelector('video');if(v){v.style.opacity=v.style.opacity==='0'?'1':'0';v.style.pointerEvents=v.style.opacity==='0'?'none':''}")
+                }
+                4 -> showAbRepeatDialog()
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun captureVideoFrame() {
+        if (!prefBool("video_screenshot", true)) { toast("Enable Video screenshot in settings"); return }
+        videoJs("try{var v=document.querySelector('video');if(v){var c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);if(window.AetherVideo)AetherVideo.saveFrame(c.toDataURL('image/png').split(',')[1]);}}catch(e){}")
+    }
+
+    private fun saveVideoFrame(data: String?) {
+        try {
+            if (data.isNullOrBlank()) { toast("Video frame unavailable"); return }
+            val bytes = Base64.decode(data, Base64.DEFAULT)
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { toast("Could not capture frame"); return }
+            MediaStore.Images.Media.insertImage(contentResolver, bitmap, "Aether video screenshot", "Captured in Aether Browser")
+            bitmap.recycle()
+            toast("Video screenshot saved")
+        } catch (_: Exception) { toast("This video does not allow frame capture") }
+    }
+
+    private fun showAbRepeatDialog() {
+        if (!prefBool("video_ab_repeat", true)) { toast("Enable A-B repeat in Video & Media settings"); return }
+        val a = EditText(this).apply { hint = "Start time (seconds)"; inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        val b = EditText(this).apply { hint = "End time (seconds)"; inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(a); addView(b) }
+        AlertDialog.Builder(this).setTitle("A-B repeat").setView(box)
+            .setPositiveButton("Start") { _, _ ->
+                val start = a.text.toString().toFloatOrNull()
+                val end = b.text.toString().toFloatOrNull()
+                if (start != null && end != null && end > start) {
+                    videoJs("var v=document.querySelector('video');if(v){if(v.__aetherAB)clearInterval(v.__aetherAB);v.currentTime=" + start + ";v.__aetherAB=setInterval(()=>{if(v.currentTime>=" + end + ")v.currentTime=" + start + "},120)}")
+                } else toast("Enter valid A and B times")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun showDownloadSettings() {
         val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs")
         val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check")
@@ -3078,6 +3166,10 @@ window.vxFeedErr=function(){
                 runOnUiThread { onWebMediaState(playing, title, hasVideo) }
             }
         }, "AetherMedia")
+        w.addJavascriptInterface(object {
+            @JavascriptInterface fun onVideoFound(url: String?) { runOnUiThread { if (w === tabs.getOrNull(cur)) { detectedVideoUrl = url; refreshVideoQuickButton() } } }
+            @JavascriptInterface fun saveFrame(data: String?) { runOnUiThread { saveVideoFrame(data) } }
+        }, "AetherVideo")
 
         w.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
@@ -3155,7 +3247,8 @@ window.vxFeedErr=function(){
         container.removeAllViews()
         cur = i
         container.addView(tabs[i], FrameLayout.LayoutParams(mp, mp))
-        animateIn(container)
+        if (prefBool("tab_animation", true)) animateIn(container)
+        refreshVideoQuickButton()
         urlBar.text = display(tabs[i].url)
         tabsBtn.count = tabs.size
         tabsBtn.invalidate()
