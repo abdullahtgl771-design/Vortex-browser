@@ -25,6 +25,9 @@ import android.app.DownloadManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -319,6 +322,17 @@ class MainActivity : Activity() {
     private var desktop = false
     private var engineIdx = 0
     private var backgroundAudioEnabled = true
+    @Volatile private var mediaPlaying = false
+    @Volatile private var mediaVideoPlaying = false
+    private var mediaReceiverRegistered = false
+    private var notificationPermissionAsked = false
+    private val mediaControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.getStringExtra(MediaPlaybackService.EXTRA_CONTROL) ?: return
+            val js = if (action == "play") "document.querySelectorAll('video,audio').forEach(m=>{if(m.paused)m.play().catch(()=>{})})" else "document.querySelectorAll('video,audio').forEach(m=>m.pause())"
+            tabs.getOrNull(cur)?.evaluateJavascript(js, null)
+        }
+    }
     private var feedIdx = 0
     private val showGreeting = true
 
@@ -377,6 +391,7 @@ class MainActivity : Activity() {
         loadDownloads()
         applyNativeTheme()
         buildUi()
+        registerMediaReceiver()
         val launchUrl = intent?.data?.toString()
         if (!launchUrl.isNullOrBlank()) newTab(launchUrl) else restoreSession()
     }
@@ -398,12 +413,62 @@ class MainActivity : Activity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && fsView != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (fsView != null || mediaVideoPlaying)) {
             try {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
+                val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(true)
+                enterPictureInPictureMode(builder.build())
+            } catch (_: Exception) { }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            if (::toolbarGroup.isInitialized) toolbarGroup.visibility = View.GONE
+            if (::overlay.isInitialized) overlay.visibility = View.GONE
+            dismissToolbox()
+        } else {
+            if (::toolbarGroup.isInitialized) toolbarGroup.visibility = View.VISIBLE
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun registerMediaReceiver() {
+        if (mediaReceiverRegistered) return
+        val filter = IntentFilter(MediaPlaybackService.ACTION_MEDIA_CONTROL)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(mediaControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(mediaControlReceiver, filter)
+        mediaReceiverRegistered = true
+    }
+
+    private fun onWebMediaState(playing: Boolean, title: String?, hasVideo: Boolean) {
+        mediaPlaying = playing
+        mediaVideoPlaying = playing && hasVideo
+        if (playing) {
+            if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionAsked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notificationPermissionAsked = true
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
+            }
+            val intent = Intent(this, MediaPlaybackService::class.java).apply {
+                action = MediaPlaybackService.ACTION_START
+                putExtra(MediaPlaybackService.EXTRA_TITLE, title?.take(180)?.ifBlank { "Media playing" } ?: "Media playing")
+                putExtra(MediaPlaybackService.EXTRA_PLAYING, true)
+            }
+            try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent) } catch (_: Exception) { }
+        } else if (mediaReceiverRegistered) {
+            val intent = Intent(this, MediaPlaybackService::class.java).apply {
+                action = MediaPlaybackService.ACTION_UPDATE
+                putExtra(MediaPlaybackService.EXTRA_TITLE, title?.take(180)?.ifBlank { "Media paused" } ?: "Media paused")
+                putExtra(MediaPlaybackService.EXTRA_PLAYING, false)
+            }
+            try { startService(intent) } catch (_: Exception) { }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mediaVideoPlaying) {
+            try {
+                val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(true)
+                setPictureInPictureParams(builder.build())
             } catch (_: Exception) { }
         }
     }
@@ -2859,6 +2924,7 @@ window.vxFeedErr=function(){
 
             override fun onPageFinished(view: WebView, url: String) {
                 inject(view, url)
+                installMediaMonitor(view)
                 if (url.startsWith(homeUrl)) {
                     view.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ");window.vxSetDiscover&&window.vxSetDiscover(" + prefs.getBoolean("discover_enabled", true) + ")", null)
                     val f = forceFeed; forceFeed = false; loadFeed(f)
@@ -2872,6 +2938,12 @@ window.vxFeedErr=function(){
                 }
             }
         }
+
+        w.addJavascriptInterface(object {
+            @JavascriptInterface fun onMediaState(playing: Boolean, title: String?, hasVideo: Boolean) {
+                runOnUiThread { onWebMediaState(playing, title, hasVideo) }
+            }
+        }, "AetherMedia")
 
         w.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
@@ -2914,6 +2986,26 @@ window.vxFeedErr=function(){
         tabs.add(w)
         switchTo(tabs.size - 1)
         if (url == "home") showHome(w) else w.loadUrl(normalize(url))
+    }
+
+    private fun installMediaMonitor(web: WebView) {
+        val script = """(function(){
+          if(window.__aetherMediaMonitor)return; window.__aetherMediaMonitor=true;
+          const collect=root=>{let found=[...root.querySelectorAll('video,audio')];root.querySelectorAll('*').forEach(el=>{if(el.shadowRoot)found=found.concat(collect(el.shadowRoot))});return found};
+          const report=()=>{try{const all=collect(document);const active=all.filter(m=>!m.paused&&!m.ended);const video=active.some(m=>m.tagName==='VIDEO');if(window.AetherMedia)AetherMedia.onMediaState(active.length>0,document.title||location.hostname,video)}catch(e){}};
+          const bind=m=>{if(m.__aetherBound)return;m.__aetherBound=true;['play','playing','pause','ended','emptied','loadedmetadata'].forEach(e=>m.addEventListener(e,report,true));};
+          const scan=()=>{collect(document).forEach(bind);report()};
+          new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('visibilitychange',report,true);scan();setInterval(scan,1200);
+        })();""";
+        web.evaluateJavascript(script, null)
+    }
+
+    override fun onDestroy() {
+        if (mediaReceiverRegistered) {
+            try { unregisterReceiver(mediaControlReceiver) } catch (_: Exception) { }
+            mediaReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     private fun switchTo(i: Int) {
