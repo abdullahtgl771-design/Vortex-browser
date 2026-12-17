@@ -3201,6 +3201,24 @@ window.vxFeedErr=function(){
             override fun onPermissionRequest(request: PermissionRequest) { runOnUiThread { handleWebPermission(request) } }
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) { handleGeo(origin, callback) }
 
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+                if (!prefBool("external_links_new_tab", true) || !isUserGesture) return false
+                val temp = WebView(this@MainActivity)
+                temp.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        val target = request.url.toString()
+                        if (target.startsWith("http://") || target.startsWith("https://")) newTab(target)
+                        v.stopLoading()
+                        v.destroy()
+                        return true
+                    }
+                }
+                val transport = resultMsg.obj as WebView.WebViewTransport
+                transport.webView = temp
+                resultMsg.sendToTarget()
+                return true
+            }
+
             override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<Uri>>, fileChooserParams: WebChromeClient.FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = filePathCallback
