@@ -445,10 +445,13 @@ class MainActivity : Activity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (fsView != null || mediaVideoPlaying)) {
+        // Only enter PiP when the user enabled it and a video is actively playing.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            prefBool("floating_video_enabled", true) &&
+            mediaPlaying && mediaVideoPlaying) {
             try {
                 val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(false)
                 enterPictureInPictureMode(builder.build())
             } catch (_: Exception) { }
         }
@@ -478,7 +481,7 @@ class MainActivity : Activity() {
         mediaPlaying = playing
         mediaVideoPlaying = playing && hasVideo
         if (playing) {
-            if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionAsked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT >= 33 && prefBool("download_notifications", true) && !notificationPermissionAsked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionAsked = true
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
             }
@@ -2654,50 +2657,147 @@ window.vxFeedErr=function(){
 
 
     private fun showSearchEngineSettings() {
-        val labels = arrayOf("🌐  Google", "🦆  DuckDuckGo", "🅱  Bing")
-        AlertDialog.Builder(this)
-            .setTitle("Search Engine")
-            .setSingleChoiceItems(labels, engineIdx) { dialog, which ->
-                engineIdx = which
+        val dialogBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        val hint = TextView(this).apply {
+            text = "Choose the provider used when you search from the address bar and homepage."
+            textSize = 12.5f
+            setTextColor(cGray)
+            setPadding(dp(2), 0, dp(2), dp(12))
+        }
+        dialogBody.addView(hint)
+        val dialog = AlertDialog.Builder(this).setTitle("Search Engine").setView(dialogBody)
+            .setNegativeButton("Close", null).create()
+        val names = arrayOf("Google", "DuckDuckGo", "Bing")
+        val descriptions = arrayOf("Fast, familiar web search", "Privacy-focused search", "Microsoft web search")
+        for (i in names.indices) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = glass(18, 0x32, 0x18)
+            }
+            val logo = TextView(this).apply {
+                text = when (i) { 0 -> "G"; 1 -> "🦆"; else -> "b" }
+                textSize = if (i == 1) 23f else 25f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(when (i) { 0 -> Color.parseColor("#4285F4"); 1 -> Color.parseColor("#DE7137"); else -> Color.parseColor("#008373") })
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (themeMode == "light") Color.parseColor("#F0EEF6") else Color.parseColor("#292536"))
+                }
+            }
+            row.addView(logo, lp(dp(46), dp(46)))
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+            texts.addView(TextView(this).apply { text = names[i]; textSize = 15f; setTextColor(cText); typeface = Typeface.DEFAULT_BOLD })
+            texts.addView(TextView(this).apply { text = descriptions[i]; textSize = 11.5f; setTextColor(cGray) })
+            row.addView(texts, lp(0, wc, 1f))
+            val chosen = TextView(this).apply {
+                text = if (engineIdx == i) "✓" else ""
+                textSize = 20f
+                setTextColor(cAccent)
+                gravity = Gravity.CENTER
+            }
+            row.addView(chosen, lp(dp(28), dp(40)))
+            val params = lp(mp, wc).apply { setMargins(0, dp(5), 0, dp(5)) }
+            dialogBody.addView(row, params)
+            pressAnim(row)
+            row.setOnClickListener {
+                engineIdx = i
                 prefs.edit().putInt("engine", engineIdx).apply()
                 dialog.dismiss()
                 toast("Search engine: " + engines[engineIdx].first)
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+        dialog.show()
     }
 
     private fun showSearchWidgetSettings() {
-        val styles = arrayOf("Glass", "Solid", "Minimal")
         val selected = when (prefs.getString("search_widget_style", "glass")) {
             "solid" -> 1
             "minimal" -> 2
             else -> 0
         }
-        AlertDialog.Builder(this)
-            .setTitle("Search Bar Appearance")
-            .setSingleChoiceItems(styles, selected) { dialog, which ->
-                val value = arrayOf("glass", "solid", "minimal")[which]
-                prefs.edit().putString("search_widget_style", value).apply()
+        val values = arrayOf("glass", "solid", "minimal")
+        val names = arrayOf("Glass", "Solid", "Minimal")
+        val descriptions = arrayOf("Soft blur with a translucent surface", "Clear filled surface with stronger contrast", "Clean and lightweight")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(6), dp(18), dp(8))
+        }
+        root.addView(TextView(this).apply {
+            text = "Match your Aether homepage with a search bar style."
+            textSize = 12.5f
+            setTextColor(cGray)
+            setPadding(dp(2), 0, dp(2), dp(12))
+        })
+        val preview = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(12), dp(12))
+        }
+        val previewBg = glass(18, 0x45, 0x25)
+        preview.background = previewBg
+        val previewText = TextView(this).apply {
+            text = "Search the web..."
+            textSize = 14f
+            setTextColor(cGray)
+        }
+        preview.addView(previewText, lp(0, dp(34), 1f))
+        preview.addView(TextView(this).apply { text = "🎙"; textSize = 18f; gravity = Gravity.CENTER }, lp(dp(34), dp(34)))
+        preview.addView(TextView(this).apply { text = "⌕"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(cAccent) }, lp(dp(34), dp(34)))
+        root.addView(preview, lp(mp, wc))
+        val dialog = AlertDialog.Builder(this).setTitle("Search Bar Widget").setView(root)
+            .setNegativeButton("Close", null).create()
+        for (i in names.indices) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = glass(16, 0x30, 0x16)
+            }
+            val radio = TextView(this).apply {
+                text = if (selected == i) "●" else "○"
+                textSize = 19f
+                setTextColor(cAccent)
+                gravity = Gravity.CENTER
+            }
+            row.addView(radio, lp(dp(30), dp(34)))
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, 0, 0) }
+            labels.addView(TextView(this).apply { text = names[i]; textSize = 14f; setTextColor(cText); typeface = Typeface.DEFAULT_BOLD })
+            labels.addView(TextView(this).apply { text = descriptions[i]; textSize = 11f; setTextColor(cGray) })
+            row.addView(labels, lp(0, wc, 1f))
+            val p = lp(mp, wc).apply { setMargins(0, dp(5), 0, dp(5)) }
+            root.addView(row, p)
+            pressAnim(row)
+            row.setOnClickListener {
+                prefs.edit().putString("search_widget_style", values[i]).apply()
                 refreshHomeIfVisible()
                 dialog.dismiss()
             }
-            .setNeutralButton("Button visibility") { _, _ -> showSearchWidgetButtons() }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+        val voice = Switch(this).apply {
+            text = "Voice search button"
+            setTextColor(cText)
+            isChecked = prefs.getBoolean("search_widget_voice", true)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("search_widget_voice", checked).apply(); refreshHomeIfVisible() }
+        }
+        val lens = Switch(this).apply {
+            text = "Google Lens button"
+            setTextColor(cText)
+            isChecked = prefs.getBoolean("search_widget_lens", true)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("search_widget_lens", checked).apply(); refreshHomeIfVisible() }
+        }
+        root.addView(voice)
+        root.addView(lens)
+        dialog.show()
     }
 
     private fun showSearchWidgetButtons() {
-        val labels = arrayOf("Voice search button", "Google Lens button")
-        val checked = booleanArrayOf(prefs.getBoolean("search_widget_voice", true), prefs.getBoolean("search_widget_lens", true))
-        AlertDialog.Builder(this)
-            .setTitle("Search Bar Buttons")
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                prefs.edit().putBoolean(if (which == 0) "search_widget_voice" else "search_widget_lens", isChecked).apply()
-                refreshHomeIfVisible()
-            }
-            .setPositiveButton("Done", null)
-            .show()
+        showSearchWidgetSettings()
     }
 
     private fun toggleBackgroundAudio() {
@@ -2730,12 +2830,58 @@ window.vxFeedErr=function(){
 
 
     private fun showHelp() {
-        AlertDialog.Builder(this)
-            .setTitle("Help & Feedback")
-            .setMessage("Facing a problem or have a suggestion? Message me directly on Facebook and I will help.")
-            .setPositiveButton("Message me") { _, _ -> newTab(feedbackUrl) }
-            .setNegativeButton("Close", null)
-            .show()
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bgGradient()
+            setPadding(dp(20), dp(26), dp(20), dp(24))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val back = IconView(this, 0).apply { tint = cGray; setOnClickListener { closeOverlay() } }
+        header.addView(back, lp(dp(42), dp(44)))
+        header.addView(TextView(this).apply {
+            text = "Help & Feedback"
+            textSize = 20f
+            setTextColor(cText)
+            typeface = Typeface.DEFAULT_BOLD
+        }, lp(0, wc, 1f))
+        val close = IconView(this, 7).apply { tint = cGray; setOnClickListener { closeOverlay() } }
+        header.addView(close, lp(dp(40), dp(44)))
+        page.addView(header)
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(28), dp(20), dp(26))
+            background = glass(24, 0x42, 0x20)
+        }
+        val mark = TextView(this).apply {
+            text = "?"
+            textSize = 34f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(cAccent) }
+        }
+        hero.addView(mark, lp(dp(66), dp(66)))
+        hero.addView(TextView(this).apply {
+            text = "How can we help?"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cText)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(6))
+        })
+        hero.addView(TextView(this).apply {
+            text = "Found a bug, need help, or have an idea to improve Aether? Send us a message."
+            textSize = 13f
+            setTextColor(cGray)
+            gravity = Gravity.CENTER
+        })
+        val heroParams = lp(mp, wc).apply { setMargins(0, dp(22), 0, dp(18)) }
+        page.addView(hero, heroParams)
+        page.addView(tile(Tool(25, "Report a bug", "Tell us what went wrong") { closeOverlay(); newTab(feedbackUrl) }))
+        page.addView(tile(Tool(16, "Share feedback", "Suggest a feature or improvement") { closeOverlay(); newTab(feedbackUrl) }))
+        page.addView(tile(Tool(6, "Contact developer", "Open the Aether support page") { closeOverlay(); newTab(feedbackUrl) }))
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(page) }
+        openOverlay(scroll)
     }
 
 
@@ -2877,7 +3023,7 @@ window.vxFeedErr=function(){
 
     private fun showVideoQuickActions() {
         val url = detectedVideoUrl
-        val labels = arrayOf("Download detected video", "Capture video screenshot", "Toggle video loop", "Toggle audio-only mode", "Set A-B repeat", "Volume boost", "Subtitle appearance", "Media queue")
+        val labels = arrayOf("Download detected video", "Capture video screenshot", "Toggle video loop", "Toggle audio-only mode", "Set A-B repeat", "Volume boost", "Subtitle appearance", "Media queue", "Schedule detected video")
         AlertDialog.Builder(this).setTitle("Video tools").setItems(labels) { _, which ->
             when (which) {
                 0 -> if (!url.isNullOrBlank()) startDownload(url, tabs.getOrNull(cur)?.settings?.userAgentString, null, "video/*") else toast("No direct video URL detected")
@@ -2891,6 +3037,7 @@ window.vxFeedErr=function(){
                 5 -> showVolumeBoostDialog()
                 6 -> showSubtitleSettings()
                 7 -> showMediaQueue()
+                8 -> showScheduleDownloadDialog()
             }
         }.setNegativeButton("Close", null).show()
     }
@@ -2980,7 +3127,7 @@ window.vxFeedErr=function(){
     private fun showDownloadSettings() {
         val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs")
         val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check")
-        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], i != 1) }
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], true) }
         AlertDialog.Builder(this).setTitle("Downloads")
             .setMultiChoiceItems(labels, checked) { _, i, value -> prefs.edit().putBoolean(keys[i], value).apply() }
             .setNeutralButton("Choose folder") { _, _ -> showDownloadFolderDialog() }
@@ -3047,13 +3194,8 @@ window.vxFeedErr=function(){
         panel.addView(col)
         val tools = listOf(
             Tool(28, "Homepage Settings", "Shortcuts, Discover & background") { showHomepageSettings() },
-            Tool(18, "Privacy & Security", "Trackers, cookies, HTTPS & site safety") { showPrivacySettings() },
-            Tool(17, "Website Permissions", "Manage location and Android app permissions") { showSitePermissionManager() },
-            Tool(19, "Video & Media", "Video detection, capture & playback") { showVideoSettings() },
-            Tool(20, "Downloads Settings", "Naming and download preferences") { showDownloadSettings() },
-            Tool(12, "Schedule Video Download", "Download a detected direct video later") { showScheduleDownloadDialog() },
-            Tool(22, "UI & Navigation", "Toolbar position, buttons & transitions") { showUiSettings() },
             Tool(27, "Theme", "Purple, Light & OLED Dark") { showThemeDialog() },
+            Tool(21, "Reload", "Reload the current page") { dismissToolbox(); tabs.getOrNull(cur)?.reload() },
             Tool(10, "Ad Blocker", "AdGuard DNS: " + onOff(adblock)) { adblock = !adblock; tabs[cur].reload(); dismissToolbox() },
             Tool(11, "Incognito Mode", "Browse privately") { dismissToolbox(); newTab("home", true) },
             Tool(13, "Screenshot", "Capture screen") { dismissToolbox(); screenshot() },
@@ -3061,12 +3203,17 @@ window.vxFeedErr=function(){
             Tool(15, "Downloads", "Progress and saved files") { dismissToolbox(); showDownloadsPage() },
             Tool(16, "Share Page", "Share current page") { dismissToolbox(); sharePage() },
             Tool(6, "Search Engine", engines[engineIdx].first + " · choose provider") { dismissToolbox(); showSearchEngineSettings() },
+            Tool(13, "Floating Video", if (prefBool("floating_video_enabled", true)) "Enabled · PiP only while video plays" else "Disabled · tap to enable") {
+                val enabled = !prefBool("floating_video_enabled", true)
+                prefs.edit().putBoolean("floating_video_enabled", enabled).apply()
+                toast(if (enabled) "Floating video enabled" else "Floating video disabled")
+                showToolbox()
+            },
             Tool(5, "Background Audio", if (backgroundAudioEnabled) "Enabled · keep audio playing in background" else "Disabled · tap to enable") { toggleBackgroundAudio() },
             Tool(26, "Install and create shortcut", "Add this website to your home screen") { dismissToolbox(); installAndCreateShortcut() },
             Tool(23, "History", "Websites and searches") { dismissToolbox(); showHistory(false) },
             Tool(24, "Clear History", "Delete browsing data") { dismissToolbox(); showClearDialog() },
-            Tool(21, "Reload", "Reload page") { dismissToolbox(); tabs[cur].reload() },
-            Tool(25, "Help & Feedback", "Message the developer") { dismissToolbox(); showHelp() }
+            Tool(25, "Help & Feedback", "Help, bug reports & suggestions") { dismissToolbox(); showHelp() }
         )
         populateToolboxPage("Aether Browser", "Quick tools & settings", tools, false)
         val width = minOf(resources.displayMetrics.widthPixels - dp(28), dp(390))
@@ -3270,6 +3417,8 @@ window.vxFeedErr=function(){
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 if (view === tabs.getOrNull(cur)) {
+                    mediaPlaying = false
+                    mediaVideoPlaying = false
                     urlBar.text = display(url)
                     updateToolbar(url)
                     showToolbar()
@@ -3296,7 +3445,10 @@ window.vxFeedErr=function(){
 
         w.addJavascriptInterface(object {
             @JavascriptInterface fun onMediaState(playing: Boolean, title: String?, hasVideo: Boolean) {
-                runOnUiThread { onWebMediaState(playing, title, hasVideo) }
+                runOnUiThread {
+                    // Ignore callbacks from background tabs; they must not trigger PiP.
+                    if (w === tabs.getOrNull(cur)) onWebMediaState(playing, title, hasVideo)
+                }
             }
         }, "AetherMedia")
         w.addJavascriptInterface(object {
