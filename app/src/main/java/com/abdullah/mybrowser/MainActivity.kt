@@ -136,6 +136,7 @@ class IconView(ctx: Context, private val kind: Int) : View(ctx) {
             25 -> { c.drawCircle(12f, 12f, 9f, p); t.textSize = 13f; c.drawText("?", 12f, 16.4f, t) }
             26 -> { c.drawRoundRect(3f, 9f, 21f, 19f, 2.5f, 2.5f, p); path.moveTo(7f, 5f); path.quadTo(12f, 1.5f, 17f, 5f); c.drawPath(path, p) }
             27 -> { c.drawCircle(12f, 12f, 8.5f, p); c.drawCircle(9f, 8.5f, 1.4f, t); c.drawCircle(15f, 8.5f, 1.4f, t); c.drawCircle(8.5f, 14.5f, 1.4f, t); c.drawCircle(15.5f, 14.5f, 1.4f, t) }
+            28 -> { c.drawRoundRect(3f, 4f, 21f, 20f, 4f, 4f, p); c.drawLine(7f, 8f, 17f, 8f, p); c.drawLine(7f, 12f, 17f, 12f, p); c.drawLine(7f, 16f, 13f, 16f, p); c.drawCircle(18f, 17f, 2f, t) }
         }
         c.restore()
     }
@@ -243,6 +244,7 @@ class MainActivity : Activity() {
     private lateinit var homeBtn: IconView
     private lateinit var plusBtn: IconView
     private lateinit var tabsBtn: IconView
+    private lateinit var menuBtn: IconView
     private lateinit var prefs: SharedPreferences
 
     private val rules = mutableListOf<Rule>()
@@ -292,6 +294,8 @@ class MainActivity : Activity() {
     @Volatile private var feedBusy = false
     private var forceFeed = false
     private var overlayGen = 0
+    private var toolboxPopup: PopupWindow? = null
+    private var toolboxContent: LinearLayout? = null
     private var pendingPerm: PermissionRequest? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCb: GeolocationPermissions.Callback? = null
@@ -369,6 +373,7 @@ class MainActivity : Activity() {
             exitFullscreen()
             return
         }
+        if (toolboxPopup?.isShowing == true) { dismissToolbox(); return }
         if (overlay.visibility == View.VISIBLE) {
             closeOverlay()
             return
@@ -1374,9 +1379,8 @@ class MainActivity : Activity() {
         applyNativeTheme()
         urlBar.setTextColor(cText)
         urlBar.setHintTextColor(cGray)
-        pill.background = glass(22, 0x58, 0x38)
+        pill.background = glass(22)
         pillBg = pill.background as GradientDrawable
-        toolbarGroup.background = glass(0, 0x58, 0x38)
         homeBtn.tint = cGray
         plusBtn.tint = cGray
         tabsBtn.tint = cGray
@@ -1390,18 +1394,23 @@ class MainActivity : Activity() {
     }
 
     private fun showThemeDialog() {
-        val names = arrayOf("Purple", "Light", "OLED Dark")
-        val modes = arrayOf("purple", "light", "oled")
-        val selected = modes.indexOf(themeMode).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("Choose theme")
-            .setSingleChoiceItems(names, selected) { dialog, which ->
-                setTheme(modes[which])
-                dialog.dismiss()
-                closeOverlay()
+        val modes = listOf("purple" to "Purple", "light" to "Light", "oled" to "OLED Dark")
+        showToolboxSubpage("Appearance", "Choose your browser theme", modes.mapIndexed { i, pair ->
+            Tool(30 + i, pair.second, if (themeMode == pair.first) "Currently selected" else "Tap to apply") {
+                setTheme(pair.first)
+                val colors = when (themeMode) {
+                    "light" -> intArrayOf(Color.parseColor("#F7F6FA"), Color.parseColor("#EFEEF4"))
+                    "oled" -> intArrayOf(Color.parseColor("#18181B"), Color.parseColor("#09090B"))
+                    else -> intArrayOf(Color.parseColor("#292632"), Color.parseColor("#191720"))
+                }
+                val bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
+                bg.cornerRadius = dp(26).toFloat()
+                bg.setStroke(dp(1), if (themeMode == "light") Color.argb(0x38, 35, 30, 55) else Color.argb(0x44, 255, 255, 255))
+                toolboxPopup?.contentView?.background = bg
+                if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(10).toFloat(), dp(10).toFloat(), Shader.TileMode.CLAMP))
+                showThemeDialog()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        })
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -1494,7 +1503,7 @@ class MainActivity : Activity() {
         plusBtn.setOnClickListener { newTab("home") }
         tabsBtn = IconView(this, 3)
         tabsBtn.setOnClickListener { showTabsPage() }
-        val menuBtn = IconView(this, 4); menuBtn.tint = cGray
+        menuBtn = IconView(this, 4); menuBtn.tint = cGray
         homeBtn.tint = cGray
         plusBtn.tint = cGray
         tabsBtn.tint = cGray
@@ -1535,7 +1544,6 @@ class MainActivity : Activity() {
         tbH = dp(57)
         toolbarGroup = LinearLayout(this)
         toolbarGroup.orientation = LinearLayout.VERTICAL
-        toolbar.background = glass(0, 0x58, 0x38)
         toolbarGroup.addView(toolbar, lp(mp, dp(56)))
         toolbarGroup.addView(line, lp(mp, dp(1)))
 
@@ -1941,20 +1949,41 @@ class MainActivity : Activity() {
             if(bmp!==original)bmp.recycle();original.recycle();refreshHomeIfVisible();toast("Homepage background updated")
         }catch(e:Exception){toast("Could not use this image")}
     }
-    private fun showHomepageSettings(){
-        val choices=arrayOf("Manage shortcuts","Discover: "+onOff(prefs.getBoolean("discover_enabled",true)),"Choose homepage background","Reset homepage background")
-        AlertDialog.Builder(this).setTitle("Homepage Settings").setItems(choices){_,which->
-            when(which){
-                0->manageHomeShortcuts()
-                1->{val on=!prefs.getBoolean("discover_enabled",true);prefs.edit().putBoolean("discover_enabled",on).apply();refreshHomeIfVisible();toast("Discover "+onOff(on))}
-                2->{val i=Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.type="image/*";i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,REQ_HOME_BG)}
-                3->{prefs.edit().remove("home_bg_data").apply();refreshHomeIfVisible();toast("Background reset")}
+    private fun showHomepageSettings() {
+        val discover = prefs.getBoolean("discover_enabled", true)
+        val hasBg = !prefs.getString("home_bg_data", null).isNullOrEmpty()
+        val items = listOf(
+            Tool(28, "Manage shortcuts", "${homeShortcuts().length()} shortcuts · add, edit or remove") { manageHomeShortcuts() },
+            Tool(29, "Discover", if (discover) "Enabled · tap to turn off" else "Disabled · tap to turn on") {
+                prefs.edit().putBoolean("discover_enabled", !discover).apply()
+                refreshHomeIfVisible()
+                showHomepageSettings()
+            },
+            Tool(30, "Homepage background", if (hasBg) "Custom image is set" else "Choose your own photo") {
+                dismissToolbox()
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(i, REQ_HOME_BG)
+            },
+            Tool(31, "Reset background", if (hasBg) "Restore the default background" else "Already using default background") {
+                prefs.edit().remove("home_bg_data").apply()
+                refreshHomeIfVisible()
+                showHomepageSettings()
             }
-        }.setNegativeButton("Close",null).show()
+        )
+        showToolboxSubpage("Homepage Settings", "Personalize your start page", items)
     }
-    private fun manageHomeShortcuts(){
-        val a=homeShortcuts();val labels=Array(a.length()){i->a.getJSONObject(i).optString("name")}
-        AlertDialog.Builder(this).setTitle("Homepage shortcuts").setItems(labels){_,i->editHomeShortcut(i)}.setPositiveButton("Add shortcut"){_,_->editHomeShortcut(-1)}.setNegativeButton("Close",null).show()
+    private fun manageHomeShortcuts() {
+        val a = homeShortcuts()
+        val items = ArrayList<Tool>()
+        items.add(Tool(9, "Add shortcut", "Add a website to your homepage") { editHomeShortcut(-1) })
+        for (i in 0 until a.length()) {
+            val item = a.optJSONObject(i) ?: continue
+            items.add(Tool(6, item.optString("name", "Website"), item.optString("url")) { editHomeShortcut(i) })
+        }
+        showToolboxSubpage("Homepage shortcuts", "At least 6 shortcuts are kept", items)
     }
     private fun editHomeShortcut(index:Int){
         val a=homeShortcuts();val old=if(index>=0)a.getJSONObject(index)else JSONObject()
@@ -2417,79 +2446,110 @@ window.vxFeedErr=function(){
     }
 
     private fun showToolbox() {
-        val root = FrameLayout(this)
-        root.setBackgroundColor(Color.argb(0x58, 0, 0, 0))
-        root.setOnClickListener { closeOverlay() }
-
+        dismissToolbox()
         val panel = ScrollView(this)
-        panel.isFillViewport = true
+        panel.isFillViewport = false
+        panel.isVerticalScrollBarEnabled = false
         val panelColors = when (themeMode) {
             "light" -> intArrayOf(Color.parseColor("#F7F6FA"), Color.parseColor("#EFEEF4"))
             "oled" -> intArrayOf(Color.parseColor("#18181B"), Color.parseColor("#09090B"))
             else -> intArrayOf(Color.parseColor("#292632"), Color.parseColor("#191720"))
         }
         val panelBg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, panelColors)
-        panelBg.cornerRadius = dp(28).toFloat()
+        panelBg.cornerRadius = dp(26).toFloat()
         panelBg.setStroke(dp(1), if (themeMode == "light") Color.argb(0x38, 35, 30, 55) else Color.argb(0x44, 255, 255, 255))
         panel.background = panelBg
         panel.clipToOutline = true
-        panel.setOnClickListener { /* consume taps inside the menu */ }
-
-        val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(14), dp(16), dp(14), dp(18))
-        val head = LinearLayout(this); head.orientation = LinearLayout.HORIZONTAL; head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(dp(6), 0, dp(2), dp(12))
-        val logoId = resources.getIdentifier("logo", "drawable", packageName)
-        if (logoId != 0) {
-            val iv = ImageView(this); iv.setImageResource(logoId); iv.scaleType = ImageView.ScaleType.CENTER_CROP
-            head.addView(iv, lp(dp(44), dp(44)))
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
-        val titles = LinearLayout(this); titles.orientation = LinearLayout.VERTICAL; titles.setPadding(dp(12), 0, 0, 0)
-        val n1 = TextView(this); n1.text = "Aether Browser"; n1.textSize = 19f; n1.setTextColor(cText); n1.typeface = Typeface.DEFAULT_BOLD
-        val subT = TextView(this); subT.text = "Quick tools & settings"; subT.textSize = 12f; subT.setTextColor(cGray)
-        titles.addView(n1); titles.addView(subT)
-        val close = IconView(this, 7); close.tint = cGray
-        close.setOnClickListener { closeOverlay() }
-        head.addView(titles, lp(0, wc, 1f)); head.addView(close, lp(dp(40), dp(40)))
-        col.addView(head)
-
+        toolboxContent = col
+        panel.addView(col)
         val tools = listOf(
             Tool(28, "Homepage Settings", "Shortcuts, Discover & background") { showHomepageSettings() },
             Tool(27, "Theme", "Purple, Light & OLED Dark") { showThemeDialog() },
-            Tool(10, "Ad Blocker", "AdGuard DNS: " + onOff(adblock)) { adblock = !adblock; tabs[cur].reload() },
-            Tool(11, "Incognito Mode", "Browse privately") { newTab("home", true) },
-            Tool(13, "Screenshot", "Capture screen") { screenshot() },
-            Tool(14, "Desktop Mode", "Desktop site: " + onOff(desktop)) { toggleDesktop() },
-            Tool(15, "Downloads", "Progress and saved files") { showDownloadsPage() },
-            Tool(16, "Share Page", "Share current page") { sharePage() },
-            Tool(6, "Search Engine", engines[engineIdx].first) { cycleEngine() },
-            Tool(23, "History", "Websites and searches") { showHistory(false) },
-            Tool(24, "Clear History", "Delete browsing data") { showClearDialog() },
-            Tool(21, "Reload", "Reload page") { tabs[cur].reload() },
-            Tool(25, "Help & Feedback", "Message the developer") { showHelp() }
+            Tool(10, "Ad Blocker", "AdGuard DNS: " + onOff(adblock)) { adblock = !adblock; tabs[cur].reload(); dismissToolbox() },
+            Tool(11, "Incognito Mode", "Browse privately") { dismissToolbox(); newTab("home", true) },
+            Tool(13, "Screenshot", "Capture screen") { dismissToolbox(); screenshot() },
+            Tool(14, "Desktop Mode", "Desktop site: " + onOff(desktop)) { dismissToolbox(); toggleDesktop() },
+            Tool(15, "Downloads", "Progress and saved files") { dismissToolbox(); showDownloadsPage() },
+            Tool(16, "Share Page", "Share current page") { dismissToolbox(); sharePage() },
+            Tool(6, "Search Engine", engines[engineIdx].first) { dismissToolbox(); cycleEngine() },
+            Tool(23, "History", "Websites and searches") { dismissToolbox(); showHistory(false) },
+            Tool(24, "Clear History", "Delete browsing data") { dismissToolbox(); showClearDialog() },
+            Tool(21, "Reload", "Reload page") { dismissToolbox(); tabs[cur].reload() },
+            Tool(25, "Help & Feedback", "Message the developer") { dismissToolbox(); showHelp() }
         )
-        val tileViews = ArrayList<View>()
-        for (tool in tools) {
-            val tv = tile(tool)
-            tileViews.add(tv)
-            val rowLp = lp(mp, wc)
-            rowLp.setMargins(0, dp(5), 0, dp(5))
-            col.addView(tv, rowLp)
+        populateToolboxPage("Aether Browser", "Quick tools & settings", tools, false)
+        val width = minOf(resources.displayMetrics.widthPixels - dp(28), dp(390))
+        val height = minOf(resources.displayMetrics.heightPixels - tbH - dp(28), dp(660))
+        val popup = PopupWindow(panel, width, height, true)
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = dp(18).toFloat()
+        popup.setOnDismissListener {
+            toolboxPopup = null
+            toolboxContent = null
+            if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
         }
-        val foot = TextView(this)
-        foot.text = "Aether Tools"; foot.gravity = Gravity.CENTER; foot.textSize = 13f; foot.setTextColor(cAccent)
-        foot.setPadding(0, dp(12), 0, dp(4))
-        col.addView(foot)
-        panel.addView(col)
-        val width = minOf(resources.displayMetrics.widthPixels - dp(24), dp(390))
-        val params = FrameLayout.LayoutParams(width, mp, Gravity.TOP or Gravity.END)
-        params.setMargins(0, dp(72), dp(12), dp(14))
-        root.addView(panel, params)
-        openCornerOverlay(root, panel)
-        staggerIn(tileViews)
+        toolboxPopup = popup
+        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(10).toFloat(), dp(10).toFloat(), Shader.TileMode.CLAMP))
+        popup.showAsDropDown(menuBtn, -dp(8), dp(4), Gravity.END)
+        panel.pivotX = panel.width.toFloat()
+        panel.pivotY = 0f
+        panel.alpha = 0f
+        panel.scaleX = 0.88f
+        panel.scaleY = 0.88f
+        panel.translationX = dp(12).toFloat()
+        panel.translationY = -dp(8).toFloat()
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+            .setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
     }
 
-    private fun tile(tool: Tool): View {
+    private fun dismissToolbox() {
+        toolboxPopup?.dismiss()
+        toolboxPopup = null
+        toolboxContent = null
+        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+    }
+
+    private fun populateToolboxPage(title: String, subtitle: String, tools: List<Tool>, showBack: Boolean) {
+        val col = toolboxContent ?: return
+        col.removeAllViews()
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(2), dp(2), dp(12)) }
+        if (showBack) {
+            val back = IconView(this, 0).apply { tint = cGray }
+            back.setOnClickListener { showToolbox() }
+            head.addView(back, lp(dp(40), dp(42)))
+        } else {
+            val logoId = resources.getIdentifier("logo", "drawable", packageName)
+            if (logoId != 0) {
+                val iv = ImageView(this).apply { setImageResource(logoId); scaleType = ImageView.ScaleType.CENTER_CROP }
+                head.addView(iv, lp(dp(42), dp(42)))
+            }
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        val n1 = TextView(this).apply { text = title; textSize = 18f; setTextColor(cText); typeface = Typeface.DEFAULT_BOLD }
+        val sub = TextView(this).apply { text = subtitle; textSize = 12f; setTextColor(cGray) }
+        titles.addView(n1); titles.addView(sub)
+        head.addView(titles, lp(0, wc, 1f))
+        val close = IconView(this, 7).apply { tint = cGray; setOnClickListener { dismissToolbox() } }
+        head.addView(close, lp(dp(38), dp(40)))
+        col.addView(head)
+        for (tool in tools) {
+            val row = tile(tool, true)
+            val p = lp(mp, wc); p.setMargins(0, dp(4), 0, dp(4))
+            col.addView(row, p)
+        }
+    }
+
+    private fun showToolboxSubpage(title: String, subtitle: String, tools: List<Tool>) {
+        populateToolboxPage(title, subtitle, tools, true)
+        toolboxContent?.post { toolboxPopup?.contentView?.requestLayout() }
+    }
+
+    private fun tile(tool: Tool, keepOpen: Boolean = false): View {
         val card = LinearLayout(this); card.orientation = LinearLayout.HORIZONTAL
         card.gravity = Gravity.CENTER_VERTICAL
         card.setPadding(dp(12), dp(10), dp(10), dp(10))
@@ -2508,7 +2568,7 @@ window.vxFeedErr=function(){
         card.addView(texts, lp(0, wc, 1f))
         card.addView(ch, lp(dp(26), dp(36)))
         pressAnim(card)
-        card.setOnClickListener { closeOverlay(); tool.action() }
+        card.setOnClickListener { if (!keepOpen) dismissToolbox(); tool.action() }
         return card
     }
 
