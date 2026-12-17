@@ -433,11 +433,12 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun registerMediaReceiver() {
         if (mediaReceiverRegistered) return
         val filter = IntentFilter(MediaPlaybackService.ACTION_MEDIA_CONTROL)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(mediaControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(mediaControlReceiver, filter)
+        else registerReceiver(mediaControlReceiver, filter)
         mediaReceiverRegistered = true
     }
 
@@ -2990,9 +2991,10 @@ window.vxFeedErr=function(){
     private fun installMediaMonitor(web: WebView) {
         val script = """(function(){
           if(window.__aetherMediaMonitor)return; window.__aetherMediaMonitor=true;
-          const report=()=>{try{const all=[...document.querySelectorAll('video,audio')];const active=all.filter(m=>!m.paused&&!m.ended);const video=active.some(m=>m.tagName==='VIDEO');if(window.AetherMedia)AetherMedia.onMediaState(active.length>0,document.title||location.hostname,video)}catch(e){}};
+          const collect=root=>{let found=[...root.querySelectorAll('video,audio')];root.querySelectorAll('*').forEach(el=>{if(el.shadowRoot)found=found.concat(collect(el.shadowRoot))});return found};
+          const report=()=>{try{const all=collect(document);const active=all.filter(m=>!m.paused&&!m.ended);const video=active.some(m=>m.tagName==='VIDEO');if(window.AetherMedia)AetherMedia.onMediaState(active.length>0,document.title||location.hostname,video)}catch(e){}};
           const bind=m=>{if(m.__aetherBound)return;m.__aetherBound=true;['play','playing','pause','ended','emptied','loadedmetadata'].forEach(e=>m.addEventListener(e,report,true));};
-          const scan=()=>{document.querySelectorAll('video,audio').forEach(bind);report()};
+          const scan=()=>{collect(document).forEach(bind);report()};
           new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('visibilitychange',report,true);scan();setInterval(scan,1200);
         })();""";
         web.evaluateJavascript(script, null)
