@@ -339,6 +339,7 @@ class MainActivity : Activity() {
     private var overlayGen = 0
     private var toolboxPopup: PopupWindow? = null
     private var toolboxContent: LinearLayout? = null
+    private var overlayAnchor: View? = null
     private var pendingPerm: PermissionRequest? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCb: GeolocationPermissions.Callback? = null
@@ -515,7 +516,7 @@ class MainActivity : Activity() {
             exitFullscreen()
             return
         }
-        if (toolboxPopup?.isShowing == true) { dismissToolbox(); return }
+        if (toolboxPopup?.isShowing == true) { dismissToolbox(true); return }
         if (overlay.visibility == View.VISIBLE) {
             closeOverlay()
             return
@@ -1815,19 +1816,34 @@ class MainActivity : Activity() {
                 .setDuration(280).setInterpolator(DecelerateInterpolator(1.7f)).start()
         }
     }
-    private fun openOverlay(v: View) {
+    private fun overlayPivotFor(anchor: View?, target: View): Pair<Float, Float> {
+        if (anchor == null) return Pair(resources.displayMetrics.widthPixels.toFloat(), 0f)
+        val anchorPos = IntArray(2); val targetPos = IntArray(2)
+        anchor.getLocationOnScreen(anchorPos); target.getLocationOnScreen(targetPos)
+        return Pair(
+            (anchorPos[0] + anchor.width / 2f - targetPos[0]).coerceIn(0f, target.width.toFloat()),
+            (anchorPos[1] + anchor.height / 2f - targetPos[1]).coerceIn(0f, target.height.toFloat())
+        )
+    }
+
+    private fun openOverlay(v: View, anchor: View? = null) {
         overlayGen++
+        overlayAnchor = anchor
         overlay.removeAllViews()
         overlay.addView(v, FrameLayout.LayoutParams(mp, mp))
         overlay.visibility = View.VISIBLE
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
-        v.alpha = 0f
-        v.pivotX = resources.displayMetrics.widthPixels.toFloat()
-        v.pivotY = 0f
-        v.translationY = dp(10).toFloat()
-        v.scaleX = 0.96f
-        v.scaleY = 0.96f
-        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        v.post {
+            val pivot = overlayPivotFor(anchor, v)
+            v.pivotX = pivot.first; v.pivotY = pivot.second
+            v.alpha = if (anchor != null) 0.72f else 0f
+            v.translationY = if (anchor != null) 0f else dp(10).toFloat()
+            v.scaleX = if (anchor != null) 0.055f else 0.96f
+            v.scaleY = if (anchor != null) 0.055f else 0.96f
+            v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setDuration(if (anchor != null) 310 else 240)
+                .setInterpolator(DecelerateInterpolator(1.7f)).start()
+        }
     }
 
     private fun closeOverlay() {
@@ -1836,13 +1852,22 @@ class MainActivity : Activity() {
         val gen = ++overlayGen
         val child = overlay.getChildAt(0)
         if (child == null) { overlay.visibility = View.GONE; return }
-        child.animate().alpha(0f).translationY(dp(14).toFloat()).scaleX(0.98f).scaleY(0.98f).setDuration(160).withEndAction {
-            if (gen == overlayGen) {
-                overlay.visibility = View.GONE
-                overlay.removeAllViews()
-                if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
-            }
-        }.start()
+        val anchor = overlayAnchor
+        val pivot = overlayPivotFor(anchor, child)
+        child.pivotX = pivot.first; child.pivotY = pivot.second
+        child.animate().cancel()
+        child.animate().alpha(0f).translationY(0f)
+            .scaleX(if (anchor != null) 0.055f else 0.98f)
+            .scaleY(if (anchor != null) 0.055f else 0.98f)
+            .setDuration(if (anchor != null) 220 else 160)
+            .setInterpolator(AccelerateInterpolator(1.5f)).withEndAction {
+                if (gen == overlayGen) {
+                    overlay.visibility = View.GONE
+                    overlay.removeAllViews()
+                    overlayAnchor = null
+                    if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+                }
+            }.start()
     }
 
     private fun looksLikeUrl(t: String): Boolean =
@@ -2153,7 +2178,7 @@ class MainActivity : Activity() {
                 val q = et.text.toString(); closeOverlay(); submitQuery(q); true
             } else false
         }
-        openOverlay(page)
+        openOverlay(page, pill)
         et.selectAll(); showKeyboard(et)
     }
 
@@ -2292,6 +2317,11 @@ body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
 .sc:nth-child(6) i{background:#080808;border-color:#303030}
 .sc:nth-child(5) svg text{fill:#202124}
 .card{margin-top:30px;width:100%;max-width:520px;border-radius:26px;padding:6px 16px 12px}
+#discoverCard.glass{position:relative;isolation:isolate;overflow:hidden;background:rgba(255,255,255,.105);border:1px solid rgba(255,255,255,.19);backdrop-filter:blur(30px) saturate(1.35);-webkit-backdrop-filter:blur(30px) saturate(1.35);box-shadow:0 10px 30px rgba(0,0,0,.16)}
+body[data-theme="light"] #discoverCard.glass{background:rgba(255,255,255,.68);border-color:rgba(40,32,65,.16);box-shadow:0 10px 28px rgba(45,35,75,.10);backdrop-filter:blur(30px) saturate(1.25);-webkit-backdrop-filter:blur(30px) saturate(1.25)}
+body[data-theme="oled"] #discoverCard.glass{background:rgba(22,22,27,.78);border-color:rgba(255,255,255,.14);backdrop-filter:blur(30px) saturate(1.2);-webkit-backdrop-filter:blur(30px) saturate(1.2)}
+#discoverCard .it{background:rgba(255,255,255,.025)}
+body[data-theme="light"] #discoverCard .it{background:rgba(255,255,255,.18)}
 .ch{display:flex;align-items:center;gap:12px;padding:12px 0}
 .ch b{flex:1;font-weight:500;font-size:19px}
 .ib{display:flex;flex:0 0 40px;align-items:center;justify-content:center;width:40px;height:40px;padding:0;margin:0;color:var(--muted);text-decoration:none;box-sizing:border-box}
@@ -3322,8 +3352,20 @@ window.vxFeedErr=function(){
             .setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
     }
 
-    private fun dismissToolbox() {
-        toolboxPopup?.dismiss()
+    private fun dismissToolbox(animate: Boolean = false) {
+        val popup = toolboxPopup ?: return
+        val panel = popup.contentView
+        if (animate && popup.isShowing && panel != null) {
+            panel.animate().cancel()
+            panel.pivotX = panel.width.toFloat()
+            panel.pivotY = 0f
+            panel.animate().alpha(0f).scaleX(0.06f).scaleY(0.06f)
+                .translationX(dp(10).toFloat()).translationY(-dp(6).toFloat())
+                .setDuration(190).setInterpolator(AccelerateInterpolator(1.5f))
+                .withEndAction { if (toolboxPopup === popup) popup.dismiss() }.start()
+            return
+        }
+        popup.dismiss()
         toolboxPopup = null
         toolboxContent = null
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
@@ -3349,7 +3391,7 @@ window.vxFeedErr=function(){
         val sub = TextView(this).apply { text = subtitle; textSize = 12f; setTextColor(cGray) }
         titles.addView(n1); titles.addView(sub)
         head.addView(titles, lp(0, wc, 1f))
-        val close = IconView(this, 7).apply { tint = cGray; setOnClickListener { dismissToolbox() } }
+        val close = IconView(this, 7).apply { tint = cGray; setOnClickListener { dismissToolbox(true) } }
         head.addView(close, lp(dp(38), dp(40)))
         col.addView(head)
         for (tool in tools) {
@@ -3421,14 +3463,14 @@ window.vxFeedErr=function(){
         }
         sv.addView(col)
         page.addView(head); page.addView(sv, lp(mp, 0, 1f))
-        openOverlay(page)
+        openOverlay(page, tabsBtn)
         staggerIn(cards)
     }
 
     private fun tabCard(i: Int): View {
         val w = tabs[i]
-        val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL; card.setPadding(dp(8), dp(8), dp(8), dp(8))
-        val bg = glass(16)
+        val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL; card.minimumHeight = dp(210); card.setPadding(dp(9), dp(9), dp(9), dp(9))
+        val bg = glass(18)
         if (i == cur) bg.setStroke(dp(2), cAccent)
         card.background = bg
 
@@ -3445,9 +3487,10 @@ window.vxFeedErr=function(){
         val th = thumbs[w]
         if (th != null) iv.setImageBitmap(th)
 
-        card.addView(head); card.addView(iv, lp(mp, dp(150)))
+        card.addView(head); card.addView(iv, lp(mp, dp(170)))
         pressAnim(card)
         card.setOnClickListener { closeOverlay(); switchTo(i) }
+        card.alpha = 0.96f
         return card
     }
 
