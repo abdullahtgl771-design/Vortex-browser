@@ -1379,25 +1379,34 @@ class MainActivity : Activity() {
     }
 
     private fun refreshToolbarBackground() {
-        val raw = prefs.getString("home_bg_data", null)
-        if (raw.isNullOrEmpty()) {
-            toolbarGroup.background = android.graphics.drawable.ColorDrawable(Color.argb(0x18, 0, 0, 0))
-            return
+        // Keep the toolbar independent from the homepage wallpaper.
+        // A translucent theme-tinted glass surface lets the page show through
+        // without copying, scaling, or compressing the user's wallpaper here.
+        val colors = when (themeMode) {
+            "light" -> intArrayOf(
+                Color.argb(0xD8, 246, 245, 250),
+                Color.argb(0xC8, 238, 234, 244)
+            )
+            "oled" -> intArrayOf(
+                Color.argb(0xD8, 8, 8, 10),
+                Color.argb(0xC8, 0, 0, 0)
+            )
+            else -> intArrayOf(
+                Color.argb(0xD0, 25, 16, 48),
+                Color.argb(0xC0, 15, 10, 31)
+            )
         }
-        try {
-            val bytes = Base64.decode(raw, Base64.DEFAULT)
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IllegalStateException("Invalid background")
-            val image = android.graphics.drawable.BitmapDrawable(resources, bitmap).apply {
-                gravity = Gravity.FILL
-                alpha = 190
-            }
-            val shade = android.graphics.drawable.ColorDrawable(Color.argb(0x22, 0, 0, 0))
-            toolbarGroup.background = android.graphics.drawable.LayerDrawable(arrayOf(image, shade))
-        } catch (e: Exception) {
-            toolbarGroup.background = android.graphics.drawable.ColorDrawable(Color.argb(0x30, 0, 0, 0))
+        toolbarGroup.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            colors
+        ).apply {
+            setStroke(
+                dp(1),
+                if (themeMode == "light") Color.argb(0x28, 35, 30, 55)
+                else Color.argb(0x30, 255, 255, 255)
+            )
         }
     }
-
     private fun setTheme(mode: String) {
         if (mode !in listOf("purple", "light", "oled")) return
         themeMode = mode
