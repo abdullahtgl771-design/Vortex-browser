@@ -1793,9 +1793,13 @@ class MainActivity : Activity() {
     private fun overlayPivotFor(anchor: View?, target: View): Pair<Float, Float> {
         if (anchor == null || target.width == 0 || target.height == 0) return Pair(target.width / 2f, target.height / 2f)
         val anchorPos = IntArray(2); val targetPos = IntArray(2)
-        // Both coordinates must use the same window space. Mixing screen and view coordinates
-        // offsets the pivot by system-bar insets and makes the panel grow from the wrong place.
-        anchor.getLocationInWindow(anchorPos); target.getLocationInWindow(targetPos)
+        // Use one coordinate space: overlay children share the activity window; PopupWindow
+        // content lives in a separate window, so its anchor and panel must use screen coordinates.
+        if (anchor.windowToken === target.windowToken) {
+            anchor.getLocationInWindow(anchorPos); target.getLocationInWindow(targetPos)
+        } else {
+            anchor.getLocationOnScreen(anchorPos); target.getLocationOnScreen(targetPos)
+        }
         return Pair(
             (anchorPos[0] + anchor.width / 2f - targetPos[0]).coerceIn(0f, target.width.toFloat()),
             (anchorPos[1] + anchor.height / 2f - targetPos[1]).coerceIn(0f, target.height.toFloat())
