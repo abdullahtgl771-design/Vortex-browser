@@ -341,6 +341,8 @@ class MainActivity : Activity() {
     private var toolboxBackdrop: View? = null
     private var overlayAnchor: View? = null
     private var overlayMotion: AnimatorSet? = null
+    private var overlayStartScale = 0.14f
+    private var backdropBlurMotion: android.animation.ValueAnimator? = null
     private var pendingPerm: PermissionRequest? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCb: GeolocationPermissions.Callback? = null
@@ -1807,10 +1809,10 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun runParallelOverlayAnimation(target: View, opening: Boolean, anchored: Boolean, onEnd: (() -> Unit)? = null) {
+    private fun runParallelOverlayAnimation(target: View, opening: Boolean, anchored: Boolean, startScale: Float? = null, onEnd: (() -> Unit)? = null) {
         overlayMotion?.cancel()
         target.animate().cancel()
-        val small = if (anchored) 0.14f else 0.96f
+        val small = startScale ?: if (anchored) 0.14f else 0.96f
         val startAlpha = if (anchored) 0.28f else 0f
         val duration = if (opening) { if (anchored) 360L else 250L } else { if (anchored) 260L else 170L }
         val scale = if (opening) 1f else small
@@ -1837,22 +1839,41 @@ class MainActivity : Activity() {
         set.start()
     }
 
-    private fun openOverlay(v: View, anchor: View? = null) {
+    private fun animateBackdropBlur(opening: Boolean) {
+        if (Build.VERSION.SDK_INT < 31) return
+        backdropBlurMotion?.cancel()
+        val from = if (opening) 0f else 16f
+        val to = if (opening) 16f else 0f
+        val animator = android.animation.ValueAnimator.ofFloat(from, to)
+        animator.duration = if (opening) 340L else 220L
+        animator.interpolator = DecelerateInterpolator(1.5f)
+        animator.addUpdateListener {
+            val radius = it.animatedValue as Float
+            mainFrame?.setRenderEffect(
+                if (radius > 0.15f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP) else null
+            )
+        }
+        backdropBlurMotion = animator
+        animator.start()
+    }
+
+    private fun openOverlay(v: View, anchor: View? = null, startScale: Float = if (anchor != null) 0.14f else 0.96f) {
         overlayGen++
         overlayAnchor = anchor
+        overlayStartScale = startScale
         overlay.removeAllViews()
         overlay.addView(v, FrameLayout.LayoutParams(mp, mp))
         overlay.visibility = View.VISIBLE
-        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
+        animateBackdropBlur(true)
         v.post {
             val pivot = overlayPivotFor(anchor, v)
             v.pivotX = pivot.first; v.pivotY = pivot.second
-            v.scaleX = if (anchor != null) 0.14f else 0.96f
-            v.scaleY = if (anchor != null) 0.14f else 0.96f
-            v.alpha = if (anchor != null) 0.28f else 0f
+            v.scaleX = startScale
+            v.scaleY = startScale
+            v.alpha = if (anchor != null) 0.22f else 0f
             v.translationX = 0f
-            v.translationY = if (anchor != null) 0f else dp(10).toFloat()
-            runParallelOverlayAnimation(v, true, anchor != null)
+            v.translationY = if (anchor != null) dp(7).toFloat() else dp(10).toFloat()
+            runParallelOverlayAnimation(v, true, anchor != null, startScale)
         }
     }
 
@@ -1864,12 +1885,14 @@ class MainActivity : Activity() {
         val anchor = overlayAnchor
         val pivot = overlayPivotFor(anchor, child)
         child.pivotX = pivot.first; child.pivotY = pivot.second
-        runParallelOverlayAnimation(child, false, anchor != null) {
+        animateBackdropBlur(false)
+        runParallelOverlayAnimation(child, false, anchor != null, overlayStartScale) {
             if (gen == overlayGen) {
                 overlay.visibility = View.GONE
                 overlay.removeAllViews()
                 overlayAnchor = null
                 hideKeyboard()
+                backdropBlurMotion?.cancel()
                 if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
             }
         }
@@ -3492,7 +3515,7 @@ window.vxFeedErr=function(){
         }
         sv.addView(col)
         page.addView(head); page.addView(sv, lp(mp, 0, 1f))
-        openOverlay(page, tabsBtn)
+        openOverlay(page, tabsBtn, 0.84f)
         // Let the parent panel finish its anchored motion without child animations fighting it.
     }
 
