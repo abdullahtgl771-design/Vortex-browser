@@ -70,7 +70,7 @@ class Tool(val kind: Int, val title: String, val sub: String, val action: () -> 
 class HistItem(val t: String, val u: String, val ms: Long)
 
 class IconView(ctx: Context, private val kind: Int) : View(ctx) {
-    var tint: Int = Color.parseColor("#D0D0E0")
+    var tint: Int = Color.parseColor("#8A8798")
     var count: Int = 1
     var ratio: Float = 0.54f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -95,8 +95,8 @@ class IconView(ctx: Context, private val kind: Int) : View(ctx) {
 
     override fun setPressed(pressed: Boolean) {
         super.setPressed(pressed)
-        val s = if (pressed) 0.84f else 1f
-        animate().scaleX(s).scaleY(s).setDuration(90).start()
+        animate().cancel()
+        alpha = if (pressed) 0.72f else 1f
     }
 
     override fun onDraw(c: Canvas) {
@@ -131,6 +131,7 @@ class IconView(ctx: Context, private val kind: Int) : View(ctx) {
             24 -> { c.drawLine(4f, 7f, 20f, 7f, p); path.moveTo(9f, 7f); path.lineTo(9f, 4f); path.lineTo(15f, 4f); path.lineTo(15f, 7f); path.moveTo(6f, 7f); path.lineTo(7f, 20f); path.lineTo(17f, 20f); path.lineTo(18f, 7f); path.moveTo(10f, 11f); path.lineTo(10f, 16f); path.moveTo(14f, 11f); path.lineTo(14f, 16f); c.drawPath(path, p) }
             25 -> { c.drawCircle(12f, 12f, 9f, p); t.textSize = 13f; c.drawText("?", 12f, 16.4f, t) }
             26 -> { c.drawRoundRect(3f, 9f, 21f, 19f, 2.5f, 2.5f, p); path.moveTo(7f, 5f); path.quadTo(12f, 1.5f, 17f, 5f); c.drawPath(path, p) }
+            27 -> { c.drawCircle(12f, 12f, 8.5f, p); c.drawCircle(9f, 8.5f, 1.4f, t); c.drawCircle(15f, 8.5f, 1.4f, t); c.drawCircle(8.5f, 14.5f, 1.4f, t); c.drawCircle(15.5f, 14.5f, 1.4f, t) }
         }
         c.restore()
     }
@@ -175,7 +176,7 @@ class PullLayout(ctx: Context) : FrameLayout(ctx) {
                 val dx = e.x - startX
                 if (!pulling && atTop && dy > slop && dy > Math.abs(dx) * 1.5f) pulling = true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pulling = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { /* keep interception until onTouchEvent finishes the gesture */ }
         }
         return pulling
     }
@@ -292,6 +293,8 @@ class MainActivity : Activity() {
     private var pendingGeoCb: GeolocationPermissions.Callback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
+    private var themeMode = "purple"
+    private var mainFrame: FrameLayout? = null
     private var adblock = true
     private var desktop = false
     private var engineIdx = 0
@@ -313,9 +316,22 @@ class MainActivity : Activity() {
         Pair("English", "https://news.google.com/rss?hl=en-BD&gl=BD&ceid=BD:en")
     )
 
-    private val cBg = Color.parseColor("#07070C")
-    private val cGray = Color.parseColor("#9A9AB5")
-    private val cAccent = Color.parseColor("#9A86FF")
+    private val cBg: Int get() = when (themeMode) {
+        "light" -> Color.parseColor("#F6F5FA")
+        "oled" -> Color.BLACK
+        else -> Color.parseColor("#07070C")
+    }
+    private val cGray: Int get() = when (themeMode) {
+        "light" -> Color.parseColor("#6F6B7D")
+        "oled" -> Color.parseColor("#AAA5B8")
+        else -> Color.parseColor("#9A9AB5")
+    }
+    private val cAccent: Int get() = when (themeMode) {
+        "light" -> Color.parseColor("#6845D8")
+        "oled" -> Color.parseColor("#B69CFF")
+        else -> Color.parseColor("#9A86FF")
+    }
+    private val cText: Int get() = if (themeMode == "light") Color.parseColor("#191625") else Color.parseColor("#FFFFFF")
 
     private val mp = ViewGroup.LayoutParams.MATCH_PARENT
     private val wc = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -330,14 +346,14 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("vortex", MODE_PRIVATE)
+        themeMode = prefs.getString("theme", "purple") ?: "purple"
+        if (themeMode !in listOf("purple", "light", "oled")) themeMode = "purple"
         engineIdx = prefs.getInt("engine", 0).coerceIn(0, engines.size - 1)
         feedIdx = prefs.getInt("feed", 0).coerceIn(0, feeds.size - 1)
         loadRules()
         loadHistory()
         loadDownloads()
-        window.statusBarColor = Color.parseColor("#120A2B")
-        window.navigationBarColor = Color.parseColor("#0E0824")
-        window.setBackgroundDrawable(bgGradient())
+        applyNativeTheme()
         buildUi()
         newTab(intent?.data?.toString() ?: "home")
     }
@@ -643,7 +659,7 @@ class MainActivity : Activity() {
         val t1 = TextView(this)
         t1.text = d.name
         t1.textSize = 15f
-        t1.setTextColor(Color.WHITE)
+        t1.setTextColor(cText)
         t1.maxLines = 1
         t1.ellipsize = TextUtils.TruncateAt.END
         val t2 = TextView(this)
@@ -696,7 +712,7 @@ class MainActivity : Activity() {
         val title = TextView(this)
         title.text = "Downloads"
         title.textSize = 22f
-        title.setTextColor(Color.WHITE)
+        title.setTextColor(cText)
         title.setPadding(dp(6), 0, 0, 0)
         val trash = IconView(this, 24)
         val close = IconView(this, 7)
@@ -924,7 +940,7 @@ class MainActivity : Activity() {
         val tv = TextView(this)
         tv.text = text
         tv.textSize = 12.5f
-        tv.setTextColor(Color.WHITE)
+        tv.setTextColor(Color.parseColor("#FFFFFF"))
         tv.gravity = Gravity.CENTER
         tv.setPadding(dp(12), dp(7), dp(12), dp(7))
         tv.background = glass(16, 0x38, 0x18)
@@ -948,11 +964,11 @@ class MainActivity : Activity() {
         )
 
         val back = IconView(this, 0)
-        back.tint = Color.WHITE
+        back.tint = Color.parseColor("#FFFFFF")
         back.setOnClickListener { exitFullscreen() }
 
         fsTitle = TextView(this)
-        fsTitle.setTextColor(Color.WHITE)
+        fsTitle.setTextColor(Color.parseColor("#FFFFFF"))
         fsTitle.textSize = 14f
         fsTitle.setSingleLine()
         fsTitle.ellipsize = TextUtils.TruncateAt.END
@@ -965,7 +981,7 @@ class MainActivity : Activity() {
         fsFit = fsChip("Fit") { cycleFit() }
         fsSpeed = fsChip("1.0x") { cycleSpeed() }
         val rot = IconView(this, 26)
-        rot.tint = Color.WHITE
+        rot.tint = Color.parseColor("#FFFFFF")
         rot.setOnClickListener { cycleRotation() }
 
         fsTop.addView(back, lp(dp(44), dp(44)))
@@ -992,7 +1008,7 @@ class MainActivity : Activity() {
         hb.setStroke(dp(1), Color.argb(0x40, 255, 255, 255))
         hudBox.background = hb
         hudText = TextView(this)
-        hudText.setTextColor(Color.WHITE)
+        hudText.setTextColor(Color.parseColor("#FFFFFF"))
         hudText.textSize = 15f
         hudText.gravity = Gravity.CENTER
         hudBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
@@ -1291,27 +1307,88 @@ class MainActivity : Activity() {
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()
     private fun onOff(b: Boolean) = if (b) "ON" else "OFF"
 
-    private fun bgGradient() = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(Color.parseColor("#150B33"), Color.parseColor("#07070C"), Color.parseColor("#0E0824"))
-    )
+    private fun bgGradient(): GradientDrawable {
+        val colors = when (themeMode) {
+            "light" -> intArrayOf(Color.parseColor("#F1EFF7"), Color.parseColor("#FAF9FC"), Color.parseColor("#EDEAF5"))
+            "oled" -> intArrayOf(Color.BLACK, Color.BLACK, Color.BLACK)
+            else -> intArrayOf(Color.parseColor("#150B33"), Color.parseColor("#07070C"), Color.parseColor("#0E0824"))
+        }
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors)
+    }
 
     private fun glass(radius: Int, top: Int = 0x2E, bottom: Int = 0x12): GradientDrawable {
+        val light = themeMode == "light"
+        val rgb = if (light) intArrayOf(30, 24, 48) else intArrayOf(255, 255, 255)
         val g = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(top, 255, 255, 255), Color.argb(bottom, 255, 255, 255))
+            intArrayOf(Color.argb(top, rgb[0], rgb[1], rgb[2]), Color.argb(bottom, rgb[0], rgb[1], rgb[2]))
         )
         g.cornerRadius = dp(radius).toFloat()
-        g.setStroke(dp(1), Color.argb(0x40, 255, 255, 255))
+        g.setStroke(dp(1), if (light) Color.argb(0x28, 35, 30, 55) else Color.argb(0x40, 255, 255, 255))
         return g
+    }
+
+    private fun applyNativeTheme() {
+        val light = themeMode == "light"
+        window.statusBarColor = when (themeMode) {
+            "light" -> Color.parseColor("#F6F5FA")
+            "oled" -> Color.BLACK
+            else -> Color.parseColor("#120A2B")
+        }
+        window.navigationBarColor = when (themeMode) {
+            "light" -> Color.parseColor("#EEEAF4")
+            "oled" -> Color.BLACK
+            else -> Color.parseColor("#0E0824")
+        }
+        var flags = if (light) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0
+        if (Build.VERSION.SDK_INT >= 26 && light) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.decorView.systemUiVisibility = flags
+        window.setBackgroundDrawable(bgGradient())
+        mainFrame?.background = bgGradient()
+        for (w in tabs) {
+            if (shown(w.url).isEmpty()) {
+                w.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ")", null)
+            }
+        }
+    }
+
+    private fun setTheme(mode: String) {
+        if (mode !in listOf("purple", "light", "oled")) return
+        themeMode = mode
+        prefs.edit().putString("theme", mode).apply()
+        applyNativeTheme()
+        urlBar.setTextColor(cText)
+        urlBar.setHintTextColor(cGray)
+        pill.background = glass(22)
+        pillBg = pill.background as GradientDrawable
+        homeBtn.tint = cGray
+        plusBtn.tint = cGray
+        tabsBtn.tint = cGray
+        progress.progressTintList = ColorStateList.valueOf(cAccent)
+        for (w in tabs) w.setBackgroundColor(cBg)
+        toast("Theme: " + when (mode) { "light" -> "Light"; "oled" -> "OLED Dark"; else -> "Purple" })
+    }
+
+    private fun showThemeDialog() {
+        val names = arrayOf("Purple", "Light", "OLED Dark")
+        val modes = arrayOf("purple", "light", "oled")
+        val selected = modes.indexOf(themeMode).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Choose theme")
+            .setSingleChoiceItems(names, selected) { dialog, which ->
+                setTheme(modes[which])
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun pressAnim(v: View) {
         v.setOnTouchListener { view, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                MotionEvent.ACTION_DOWN -> { view.animate().cancel(); view.alpha = 0.82f }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().alpha(1f).setDuration(100).start()
             }
             false
         }
@@ -1325,8 +1402,12 @@ class MainActivity : Activity() {
     }
 
     private fun animateIn(v: View) {
-        v.alpha = 0f; v.scaleX = 0.94f; v.scaleY = 0.94f
-        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(DecelerateInterpolator(1.5f)).start()
+        // Keep the WebView's coordinate space stable; scaling its parent during touch feels like screen wobble.
+        v.animate().cancel()
+        v.scaleX = 1f
+        v.scaleY = 1f
+        v.alpha = 0f
+        v.animate().alpha(1f).setDuration(160).setInterpolator(DecelerateInterpolator(1.2f)).start()
     }
 
     private fun showKeyboard(v: View) {
@@ -1353,6 +1434,7 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val frame = FrameLayout(this)
         val main = FrameLayout(this)
+        mainFrame = main
         main.background = bgGradient()
 
         val toolbar = LinearLayout(this)
@@ -1373,7 +1455,7 @@ class MainActivity : Activity() {
         urlBar = TextView(this)
         urlBar.hint = "Search or enter URL"
         urlBar.textSize = 15f
-        urlBar.setTextColor(Color.WHITE)
+        urlBar.setTextColor(cText)
         urlBar.setHintTextColor(Color.parseColor("#7C7C96"))
         urlBar.setSingleLine()
         urlBar.ellipsize = TextUtils.TruncateAt.END
@@ -1391,7 +1473,10 @@ class MainActivity : Activity() {
         plusBtn.setOnClickListener { newTab("home") }
         tabsBtn = IconView(this, 3)
         tabsBtn.setOnClickListener { showTabsPage() }
-        val menuBtn = IconView(this, 4)
+        val menuBtn = IconView(this, 4); menuBtn.tint = cGray
+        homeBtn.tint = cGray
+        plusBtn.tint = cGray
+        tabsBtn.tint = cGray
         menuBtn.setOnClickListener { showToolbox() }
 
         toolbar.addView(homeBtn, lp(dp(44), dp(44)))
@@ -1604,7 +1689,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(dp(6), dp(8), dp(6), dp(8))
         val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
-        val t1 = TextView(this); t1.text = title; t1.textSize = 15f; t1.setTextColor(Color.WHITE); t1.maxLines = 1; t1.ellipsize = TextUtils.TruncateAt.END
+        val t1 = TextView(this); t1.text = title; t1.textSize = 15f; t1.setTextColor(cText); t1.maxLines = 1; t1.ellipsize = TextUtils.TruncateAt.END
         col.addView(t1)
         if (sub.isNotEmpty()) {
             val t2 = TextView(this); t2.text = sub; t2.textSize = 12f; t2.setTextColor(cGray); t2.maxLines = 1; t2.ellipsize = TextUtils.TruncateAt.END
@@ -1663,7 +1748,7 @@ class MainActivity : Activity() {
         page.setPadding(dp(12), dp(24), dp(12), 0)
 
         val head = LinearLayout(this); head.orientation = LinearLayout.HORIZONTAL; head.gravity = Gravity.CENTER_VERTICAL
-        val title = TextView(this); title.text = "History"; title.textSize = 22f; title.setTextColor(Color.WHITE); title.setPadding(dp(6), 0, 0, 0)
+        val title = TextView(this); title.text = "History"; title.textSize = 22f; title.setTextColor(cText); title.setPadding(dp(6), 0, 0, 0)
         val trash = IconView(this, 24); val close = IconView(this, 7)
         close.setOnClickListener { closeOverlay() }
         head.addView(title, lp(0, wc, 1f)); head.addView(trash, lp(dp(44), dp(44))); head.addView(close, lp(dp(44), dp(44)))
@@ -1711,7 +1796,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(dp(6), 0, dp(6), 0)
         val ic = IconView(this, kind); ic.tint = cGray; ic.ratio = 0.45f; ic.isClickable = false
-        val tv = TextView(this); tv.text = text; tv.textSize = 16f; tv.setTextColor(Color.WHITE); tv.maxLines = 1; tv.ellipsize = TextUtils.TruncateAt.END
+        val tv = TextView(this); tv.text = text; tv.textSize = 16f; tv.setTextColor(cText); tv.maxLines = 1; tv.ellipsize = TextUtils.TruncateAt.END
         val fill = IconView(this, 22); fill.tint = cGray; fill.ratio = 0.45f
         fill.setOnClickListener { et.setText(text); et.setSelection(text.length) }
         row.addView(ic, lp(dp(40), dp(48))); row.addView(tv, lp(0, wc, 1f)); row.addView(fill, lp(dp(44), dp(48)))
@@ -1756,7 +1841,7 @@ class MainActivity : Activity() {
         box.background = glass(24)
 
         val et = EditText(this)
-        et.setSingleLine(); et.hint = "Search or enter URL"; et.textSize = 16f; et.setTextColor(Color.WHITE)
+        et.setSingleLine(); et.hint = "Search or enter URL"; et.textSize = 16f; et.setTextColor(cText)
         et.setHintTextColor(Color.parseColor("#7C7C96")); et.setBackgroundColor(Color.TRANSPARENT)
         et.setPadding(dp(16), 0, 0, 0); et.imeOptions = EditorInfo.IME_ACTION_GO
 
@@ -1806,41 +1891,51 @@ class MainActivity : Activity() {
 <title>Vortex</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-body{font-family:sans-serif;color:#fff;background:#07070c;min-height:100vh;overflow-x:hidden}
+body{font-family:sans-serif;color:var(--text);background:var(--bg);min-height:100vh;overflow-x:hidden}
+:root{--bg:#07070c;--text:#fff;--muted:#a9a9c4;--surface:rgba(255,255,255,.08);--border:rgba(255,255,255,.15);--accent:#9a86ff;--accent2:#b18cff;--divider:rgba(255,255,255,.08)}
+body[data-theme="light"]{--bg:#f6f5fa;--text:#191625;--muted:#6f6b7d;--surface:rgba(255,255,255,.78);--border:rgba(35,30,55,.14);--accent:#6845d8;--accent2:#9b7af2;--divider:rgba(35,30,55,.12)}
+body[data-theme="oled"]{--bg:#000;--text:#f6f4ff;--muted:#aaa5b8;--surface:#101014;--border:rgba(255,255,255,.13);--accent:#b69cff;--accent2:#d0c0ff;--divider:rgba(255,255,255,.1)}
+body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 .waves{position:fixed;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .wrap{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;padding:42px 16px 40px}
-.glass{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,.15);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.glass{background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.22)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .a1{animation:up .6s .02s both}.a2{animation:up .6s .10s both}.a3{animation:up .6s .18s both}.a4{animation:up .6s .26s both}.a5{animation:up .6s .34s both}
-.logo{font-size:30px;font-weight:500;letter-spacing:15px;padding-left:15px;color:#f1f1fa}
-.logo span{color:#9a6bff}
-.ul{width:60px;height:3px;border-radius:2px;background:linear-gradient(90deg,#7c5cff,#b18cff);margin-top:12px}
-#clock{margin-top:16px;font-size:17px;color:#a9a9c4}
+.logo{font-size:30px;font-weight:500;letter-spacing:15px;padding-left:15px;color:var(--text)}
+.logo span{color:var(--accent)}
+.ul{width:60px;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));margin-top:12px}
+#clock{margin-top:16px;font-size:17px;color:var(--muted)}
 .sb{margin-top:26px;width:100%;max-width:520px;height:58px;border-radius:29px;display:flex;align-items:center;padding:0 10px 0 16px;gap:12px}
-.sb .ph{flex:1;font-size:17px;color:rgba(255,255,255,.55)}
+.sb .ph{flex:1;font-size:17px;color:var(--muted)}
 .sb svg{flex:none}
 .sb .dv{width:1px;height:24px;background:rgba(255,255,255,.15)}
 .sb .ic{display:flex;align-items:center;justify-content:center;width:36px;height:36px}
 .grid{margin-top:30px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px 6px;width:100%;max-width:520px}
 .sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:#dcdcec;text-decoration:none;font-size:13px;transition:transform .15s}
-.sc:active{transform:scale(.92)}
-.sc i{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center}
-.sc svg{width:28px;height:28px}
+.sc:active{opacity:.72}
+.sc i{width:58px;height:58px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);box-shadow:0 7px 18px rgba(0,0,0,.2);backdrop-filter:blur(14px)}
+.sc svg{width:30px;height:30px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}
+.sc:nth-child(1) i,.sc:nth-child(2) i,.sc:nth-child(5) i,.sc:nth-child(7) i,.sc:nth-child(8) i{background:#fff;border-color:rgba(20,20,30,.1)}
+.sc:nth-child(3) i{background:#24292f;border-color:#454b54}
+.sc:nth-child(4) i{background:#1877f2;border-color:#1877f2}
+.sc:nth-child(6) i{background:#080808;border-color:#303030}
+.sc:nth-child(5) svg text{fill:#202124}
 .card{margin-top:30px;width:100%;max-width:520px;border-radius:26px;padding:6px 16px 12px}
 .ch{display:flex;align-items:center;gap:12px;padding:12px 0}
 .ch b{flex:1;font-weight:500;font-size:19px}
-.ib{display:flex;align-items:center;justify-content:center;width:34px;height:34px;color:#c9c9de;text-decoration:none}
+.ib{display:flex;flex:0 0 40px;align-items:center;justify-content:center;width:40px;height:40px;padding:0;margin:0;color:var(--muted);text-decoration:none;box-sizing:border-box}
+.ib svg{display:block;width:20px;height:20px;flex:none;transform:none}
 @keyframes sp{to{transform:rotate(360deg)}}
 .spin svg{animation:sp .9s linear infinite}
-.it{display:block;padding:14px 2px;border-top:1px solid rgba(255,255,255,.08);color:#fff;text-decoration:none}
+.it{display:block;padding:14px 2px;border-top:1px solid var(--divider);color:var(--text);text-decoration:none}
 .it b{display:block;font-weight:500;font-size:15.5px;line-height:1.4}
-.meta{margin-top:9px;font-size:12px;color:#9a9ab5;display:flex;align-items:center;gap:8px}
+.meta{margin-top:9px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
 .meta span:nth-child(2){flex:1}
-.av{width:20px;height:20px;border-radius:50%;background:rgba(154,134,255,.25);color:#cbbcff;display:flex;align-items:center;justify-content:center;font-size:11px}
+.av{width:20px;height:20px;border-radius:50%;background:rgba(154,134,255,.18);color:var(--accent2);display:flex;align-items:center;justify-content:center;font-size:11px}
 .shr{display:flex;width:30px;height:24px;align-items:center;justify-content:flex-end;font-style:normal}
 @keyframes sh{0%{opacity:.35}50%{opacity:.7}100%{opacity:.35}}
-.sk{height:56px;border-radius:12px;background:rgba(255,255,255,.08);margin:10px 0;animation:sh 1.3s infinite}
-.err{padding:22px 4px;color:#9a9ab5;font-size:14px;text-align:center}
+.sk{height:56px;border-radius:12px;background:var(--surface);margin:10px 0;animation:sh 1.3s infinite}
+.err{padding:22px 4px;color:var(--muted);font-size:14px;text-align:center}
 </style></head><body>
 <svg class="waves" viewBox="0 0 400 800" preserveAspectRatio="none">
 <defs>
@@ -1885,6 +1980,7 @@ $greetDiv
 </div>
 </div>
 <script>
+window.vxSetTheme=function(t){document.body.setAttribute('data-theme',t||'purple');};
 function greet(h){
   if(h>=5&&h<12) return 'Good morning';
   if(h>=12&&h<17) return 'Good afternoon';
@@ -1906,7 +2002,7 @@ function ago(ms){
   if(h<24) return h+'h ago';
   return Math.floor(h/24)+'d ago';
 }
-var SHARE='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9a9ab5" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.2 11L15.8 7M8.2 13L15.8 17"/></svg>';
+var SHARE='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.2 11L15.8 7M8.2 13L15.8 17"/></svg>';
 window.vxFeed=function(json){
   var items;
   try{ items=JSON.parse(json); }catch(e){ return; }
@@ -2241,7 +2337,7 @@ window.vxFeedErr=function(){
         val titles = LinearLayout(this); titles.orientation = LinearLayout.VERTICAL; titles.setPadding(dp(12), 0, 0, 0)
         val nameRow = LinearLayout(this); nameRow.orientation = LinearLayout.HORIZONTAL
         val n1 = TextView(this); n1.text = "Vortex"; n1.textSize = 21f; n1.setTextColor(cAccent)
-        val n2 = TextView(this); n2.text = " Browser"; n2.textSize = 21f; n2.setTextColor(Color.WHITE)
+        val n2 = TextView(this); n2.text = " Browser"; n2.textSize = 21f; n2.setTextColor(cText)
         nameRow.addView(n1); nameRow.addView(n2)
         val subT = TextView(this); subT.text = "Toolbox"; subT.textSize = 13f; subT.setTextColor(cGray)
         titles.addView(nameRow); titles.addView(subT)
@@ -2253,13 +2349,13 @@ window.vxFeedErr=function(){
         col.addView(head)
 
         val tools = listOf(
+            Tool(27, "Theme", "Purple, Light & OLED Dark") { showThemeDialog() },
             Tool(10, "Ad Blocker", "AdGuard DNS: " + onOff(adblock)) { adblock = !adblock; tabs[cur].reload() },
             Tool(11, "Incognito Mode", "Browse privately") { newTab("home", true) },
             Tool(13, "Screenshot", "Capture screen") { screenshot() },
             Tool(14, "Desktop Mode", "Desktop site: " + onOff(desktop)) { toggleDesktop() },
             Tool(15, "Downloads", "Progress and saved files") { showDownloadsPage() },
             Tool(16, "Share Page", "Share current page") { sharePage() },
-            Tool(19, "Site Injector", "Custom CSS/JS for this site") { editSiteRule() },
             Tool(6, "Search Engine", engines[engineIdx].first) { cycleEngine() },
             Tool(23, "History", "Websites and searches") { showHistory(false) },
             Tool(24, "Clear History", "Delete browsing data") { showClearDialog() },
@@ -2300,7 +2396,7 @@ window.vxFeedErr=function(){
         val ch = IconView(this, 8); ch.tint = cAccent; ch.isClickable = false
         top.addView(ic, lp(dp(52), dp(52))); top.addView(gap, lp(0, 1, 1f)); top.addView(ch, lp(dp(28), dp(28)))
 
-        val t1 = TextView(this); t1.text = tool.title; t1.textSize = 16f; t1.setTextColor(Color.WHITE)
+        val t1 = TextView(this); t1.text = tool.title; t1.textSize = 16f; t1.setTextColor(cText)
         val t2 = TextView(this); t2.text = tool.sub; t2.textSize = 12f; t2.setTextColor(cGray)
 
         card.addView(top)
@@ -2327,7 +2423,7 @@ window.vxFeedErr=function(){
 
         val head = LinearLayout(this); head.orientation = LinearLayout.HORIZONTAL; head.gravity = Gravity.CENTER_VERTICAL
         head.setPadding(dp(18), dp(24), dp(10), dp(10))
-        val title = TextView(this); title.text = "Tabs (" + tabs.size + ")"; title.textSize = 20f; title.setTextColor(Color.WHITE)
+        val title = TextView(this); title.text = "Tabs (" + tabs.size + ")"; title.textSize = 20f; title.setTextColor(cText)
         val add = IconView(this, 9); add.tint = cAccent; add.setOnClickListener { closeOverlay(); newTab("home") }
         val close = IconView(this, 7); close.setOnClickListener { closeOverlay() }
         head.addView(title, lp(0, wc, 1f)); head.addView(add, lp(dp(44), dp(44))); head.addView(close, lp(dp(44), dp(44)))
@@ -2361,7 +2457,7 @@ window.vxFeedErr=function(){
         if (incog.contains(w)) name = "Incognito: " + name
 
         val head = LinearLayout(this); head.orientation = LinearLayout.HORIZONTAL; head.gravity = Gravity.CENTER_VERTICAL
-        val tv = TextView(this); tv.text = name; tv.textSize = 12f; tv.setTextColor(Color.WHITE); tv.maxLines = 1; tv.ellipsize = TextUtils.TruncateAt.END; tv.setPadding(dp(4), 0, 0, 0)
+        val tv = TextView(this); tv.text = name; tv.textSize = 12f; tv.setTextColor(cText); tv.maxLines = 1; tv.ellipsize = TextUtils.TruncateAt.END; tv.setPadding(dp(4), 0, 0, 0)
         val x = IconView(this, 7); x.ratio = 0.5f; x.setOnClickListener { closeTabAt(i); showTabsPage() }
         head.addView(tv, lp(0, wc, 1f)); head.addView(x, lp(dp(32), dp(32)))
 
@@ -2426,6 +2522,7 @@ window.vxFeedErr=function(){
             override fun onPageFinished(view: WebView, url: String) {
                 inject(view, url)
                 if (url.startsWith(homeUrl)) {
+                    view.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ")", null)
                     val f = forceFeed; forceFeed = false; loadFeed(f)
                 } else if (!incog.contains(view) && shown(url).isNotEmpty() && (url.startsWith("http://") || url.startsWith("https://"))) {
                     val ttl = view.title
