@@ -325,6 +325,7 @@ class MainActivity : Activity() {
     @Volatile private var mediaPlaying = false
     @Volatile private var mediaVideoPlaying = false
     private var mediaReceiverRegistered = false
+    private var notificationPermissionAsked = false
     private val mediaControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.getStringExtra(MediaPlaybackService.EXTRA_CONTROL) ?: return
@@ -444,7 +445,8 @@ class MainActivity : Activity() {
         mediaPlaying = playing
         mediaVideoPlaying = playing && hasVideo
         if (playing) {
-            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionAsked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notificationPermissionAsked = true
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
             }
             val intent = Intent(this, MediaPlaybackService::class.java).apply {
@@ -463,8 +465,9 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mediaVideoPlaying) {
             try {
-                val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
-                setPictureInPictureParams(params)
+                val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(true)
+                setPictureInPictureParams(builder.build())
             } catch (_: Exception) { }
         }
     }
@@ -2987,12 +2990,20 @@ window.vxFeedErr=function(){
     private fun installMediaMonitor(web: WebView) {
         val script = """(function(){
           if(window.__aetherMediaMonitor)return; window.__aetherMediaMonitor=true;
-          const report=()=>{try{const all=[...document.querySelectorAll('video,audio')];const active=all.filter(m=>!m.paused&&!m.ended&&m.readyState>1);const video=active.some(m=>m.tagName==='VIDEO');if(window.AetherMedia)AetherMedia.onMediaState(active.length>0,document.title||location.hostname,video)}catch(e){}};
+          const report=()=>{try{const all=[...document.querySelectorAll('video,audio')];const active=all.filter(m=>!m.paused&&!m.ended);const video=active.some(m=>m.tagName==='VIDEO');if(window.AetherMedia)AetherMedia.onMediaState(active.length>0,document.title||location.hostname,video)}catch(e){}};
           const bind=m=>{if(m.__aetherBound)return;m.__aetherBound=true;['play','playing','pause','ended','emptied','loadedmetadata'].forEach(e=>m.addEventListener(e,report,true));};
           const scan=()=>{document.querySelectorAll('video,audio').forEach(bind);report()};
           new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('visibilitychange',report,true);scan();setInterval(scan,1200);
         })();""";
         web.evaluateJavascript(script, null)
+    }
+
+    override fun onDestroy() {
+        if (mediaReceiverRegistered) {
+            try { unregisterReceiver(mediaControlReceiver) } catch (_: Exception) { }
+            mediaReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     private fun switchTo(i: Int) {
