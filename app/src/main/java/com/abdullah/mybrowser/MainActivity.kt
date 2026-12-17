@@ -413,6 +413,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("vortex", MODE_PRIVATE)
+        ensureFeatureDefaults()
         themeMode = prefs.getString("theme", "purple") ?: "purple"
         if (themeMode !in listOf("purple", "light", "oled")) themeMode = "purple"
         engineIdx = prefs.getInt("engine", 0).coerceIn(0, engines.size - 1)
@@ -2884,6 +2885,48 @@ window.vxFeedErr=function(){
         openOverlay(scroll)
     }
 
+
+    private fun ensureFeatureDefaults() {
+        val defaults = listOf(
+            "tracker_blocking" to true,
+            "cookie_control" to true,
+            "third_party_cookies" to false,
+            "https_only" to true,
+            "fingerprint_protection" to true,
+            "clipboard_warn" to true,
+            "password_warn" to true,
+            "popup_blocker" to true,
+            "safe_browsing" to true,
+            "auto_clear_history" to false,
+            "video_download_detect" to true,
+            "background_audio" to true,
+            "video_screenshot" to true,
+            "video_ab_repeat" to true,
+            "video_audio_only" to true,
+            "video_auto_rotate" to true,
+            "video_gestures" to true,
+            "download_auto_rename" to true,
+            "download_notifications" to true,
+            "download_duplicate_check" to true,
+            "floating_video_enabled" to true,
+            "toolbar_home" to true,
+            "toolbar_new_tab" to true,
+            "toolbar_tabs" to true,
+            "toolbar_menu" to true,
+            "toolbar_bottom" to false,
+            "tab_animation" to true,
+            "external_links_new_tab" to true
+        )
+        val editor = prefs.edit()
+        var changed = false
+        defaults.forEach { (key, value) ->
+            if (!prefs.contains(key)) {
+                editor.putBoolean(key, value)
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
 
     private fun prefBool(key: String, def: Boolean = false) = prefs.getBoolean(key, def)
 
