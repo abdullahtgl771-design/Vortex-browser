@@ -340,7 +340,7 @@ class MainActivity : Activity() {
 
     private val feedbackUrl = "https://www.facebook.com/share/1CSSRcHBTv/"
     private val homeUrl = "https://aether.local/"
-    private val dohUrl: String get() = when (prefs.getString("secure_dns_provider", "adguard")) { "cloudflare" -> "https://cloudflare-dns.com/dns-query"; "google" -> "https://dns.google/dns-query"; else -> "https://dns.adguard-dns-query" }
+    private val dohUrl: String get() = when (prefs.getString("secure_dns_provider", "adguard")) { "cloudflare" -> "https://cloudflare-dns.com/dns-query"; "google" -> "https://dns.google/dns-query"; else -> "https://dns.adguard-dns.com/dns-query" }
 
     private val engines = listOf(
         Pair("Google", "https://www.google.com/search?q="),
@@ -656,7 +656,14 @@ class MainActivity : Activity() {
     }
 
     private fun startDownload(dlUrl: String, ua: String?, cd: String?, mime: String?) {
+        if (prefBool("download_duplicate_check", true) && downloadHist.any { it.url == dlUrl }) { toast("This URL is already in your download list"); return }
         var fileName = URLUtil.guessFileName(dlUrl, cd, mime)
+        if (prefBool("download_auto_rename", true)) {
+            val base = fileName.substringBeforeLast(".", fileName)
+            val ext = fileName.substringAfterLast(".", "")
+            var n = 1
+            while (downloadHist.any { it.name.equals(fileName, true) }) fileName = base + " (" + n++ + ")" + if (ext.isNotEmpty()) ".$ext" else ""
+        }
         if (fileName.endsWith(".bin") && mime != null) {
             if (mime.contains("video/mp4")) fileName = fileName.replace(".bin", ".mp4")
             else if (mime.contains("audio/mpeg")) fileName = fileName.replace(".bin", ".mp3")
@@ -3018,16 +3025,21 @@ window.vxFeedErr=function(){
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url.toString()
                 if (u.startsWith("aether://")) { handleAether(u); return true }
+                if (request.isForMainFrame && prefBool("https_only", false) && request.url.scheme == "http") {
+                    view.loadUrl(request.url.buildUpon().scheme("https").build().toString())
+                    return true
+                }
                 return false
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (adblock && !request.isForMainFrame) {
+                if ((adblock || prefBool("tracker_blocking", true)) && !request.isForMainFrame) {
                     val sch = request.url.scheme
                     val host = request.url.host ?: ""
                     val isIp = host.all { it.isDigit() || it == '.' || it == ':' }
                     if ((sch == "http" || sch == "https") && host.isNotEmpty() && host != "aether.local" && !isIp) {
-                        if (blocked.any { host == it || host.endsWith(".$it") } || dohBlocked(host)) {
+                        val trackers = listOf("facebook.net", "connect.facebook.net", "googletagmanager.com", "hotjar.com", "mixpanel.com", "segment.io", "scorecardresearch.com", "quantserve.com", "clarity.ms")
+                        if ((adblock && blocked.any { host == it || host.endsWith(".$it") }) || (prefBool("tracker_blocking", true) && trackers.any { host == it || host.endsWith(".$it") }) || (adblock && dohBlocked(host))) {
                             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                         }
                     }
@@ -3045,6 +3057,7 @@ window.vxFeedErr=function(){
 
             override fun onPageFinished(view: WebView, url: String) {
                 inject(view, url)
+                installPrivacyGuards(view)
                 installMediaMonitor(view)
                 if (url.startsWith(homeUrl)) {
                     view.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ");window.vxSetDiscover&&window.vxSetDiscover(" + prefs.getBoolean("discover_enabled", true) + ")", null)
@@ -3099,6 +3112,14 @@ window.vxFeedErr=function(){
         w.setDownloadListener { dlUrl, userAgent, contentDisposition, mime, _ ->
             startDownload(dlUrl, userAgent, contentDisposition, mime)
         }
+        w.setOnLongClickListener {
+            val hit = w.hitTestResult
+            if ((hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) && !hit.extra.isNullOrBlank()) {
+                startDownload(hit.extra, w.settings.userAgentString, null, "image/*")
+                true
+            } else false
+        }
+        applyPrivacySettings(w)
 
         // Keep the address/navigation bar fixed. Moving it while WebView scrolls
         // changes the touch coordinate space and caused visible wobble on some devices.
