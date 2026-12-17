@@ -40,5 +40,6 @@
             android:name=".MediaPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".ScheduledDownloadReceiver" android:exported="false" />
     </application>
 </manifest>
