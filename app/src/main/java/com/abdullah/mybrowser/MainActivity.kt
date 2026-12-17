@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.StatFs
 import android.provider.Settings
 import android.text.format.Formatter
+import android.util.Base64
 import android.view.WindowManager
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
@@ -22,6 +23,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -294,6 +296,7 @@ class MainActivity : Activity() {
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCb: GeolocationPermissions.Callback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private val REQ_HOME_BG = 79
 
     private var themeMode = "purple"
     private var mainFrame: FrameLayout? = null
@@ -324,9 +327,9 @@ class MainActivity : Activity() {
         else -> Color.parseColor("#07070C")
     }
     private val cGray: Int get() = when (themeMode) {
-        "light" -> Color.parseColor("#6F6B7D")
-        "oled" -> Color.parseColor("#AAA5B8")
-        else -> Color.parseColor("#9A9AB5")
+        "light" -> Color.parseColor("#393642")
+        "oled" -> Color.parseColor("#B8B8C2")
+        else -> Color.parseColor("#B2B0C2")
     }
     private val cAccent: Int get() = when (themeMode) {
         "light" -> Color.parseColor("#6845D8")
@@ -389,6 +392,7 @@ class MainActivity : Activity() {
             fileCallback = null
             cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
         }
+        if (requestCode == REQ_HOME_BG && resultCode == RESULT_OK) data?.data?.let { saveHomeBackground(it) }
     }
 
     private fun hasPerm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -1370,8 +1374,9 @@ class MainActivity : Activity() {
         applyNativeTheme()
         urlBar.setTextColor(cText)
         urlBar.setHintTextColor(cGray)
-        pill.background = glass(22)
+        pill.background = glass(22, 0x58, 0x38)
         pillBg = pill.background as GradientDrawable
+        toolbarGroup.background = glass(0, 0x58, 0x38)
         homeBtn.tint = cGray
         plusBtn.tint = cGray
         tabsBtn.tint = cGray
@@ -1530,6 +1535,7 @@ class MainActivity : Activity() {
         tbH = dp(57)
         toolbarGroup = LinearLayout(this)
         toolbarGroup.orientation = LinearLayout.VERTICAL
+        toolbar.background = glass(0, 0x58, 0x38)
         toolbarGroup.addView(toolbar, lp(mp, dp(56)))
         toolbarGroup.addView(line, lp(mp, dp(1)))
 
@@ -1563,6 +1569,14 @@ class MainActivity : Activity() {
         pillBg.setStroke(dp(1), if (inc) cAccent else Color.argb(0x40, 255, 255, 255))
     }
 
+    private fun openCornerOverlay(root: View, panel: View) {
+        overlayGen++; overlay.removeAllViews(); overlay.addView(root, FrameLayout.LayoutParams(mp,mp)); overlay.visibility=View.VISIBLE
+        if(Build.VERSION.SDK_INT>=31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(),dp(16).toFloat(),Shader.TileMode.CLAMP))
+        root.alpha=0f; panel.pivotX=(resources.displayMetrics.widthPixels-dp(12)).toFloat(); panel.pivotY=0f
+        panel.scaleX=.82f; panel.scaleY=.82f; panel.translationX=dp(12).toFloat(); panel.translationY=-dp(8).toFloat(); panel.alpha=0f
+        root.animate().alpha(1f).setDuration(120).start()
+        panel.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f).alpha(1f).setDuration(280).setInterpolator(DecelerateInterpolator(1.7f)).start()
+    }
     private fun openOverlay(v: View) {
         overlayGen++
         overlay.removeAllViews()
@@ -1905,12 +1919,61 @@ class MainActivity : Activity() {
         et.selectAll(); showKeyboard(et)
     }
 
+    private fun homeShortcuts(): JSONArray {
+        val raw=prefs.getString("home_shortcuts",null)
+        if(raw!=null) return try{JSONArray(raw)}catch(e:Exception){JSONArray()}
+        val a=JSONArray()
+        listOf("YouTube|https://m.youtube.com","Google|https://www.google.com","GitHub|https://github.com","Facebook|https://m.facebook.com","Wikipedia|https://en.wikipedia.org","X|https://x.com","Reddit|https://www.reddit.com","Gmail|https://mail.google.com").forEach{val p=it.split("|",limit=2);a.put(JSONObject().put("name",p[0]).put("url",p[1]))}
+        prefs.edit().putString("home_shortcuts",a.toString()).apply();return a
+    }
+    private fun refreshHomeIfVisible(){tabs.getOrNull(cur)?.let{if(shown(it.url).isEmpty())showHome(it)}}
+    private fun saveHomeBackground(uri:Uri){
+        try{val original=contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}?:throw Exception()
+            val scale=minOf(1f,1600f/maxOf(original.width,original.height));val bmp=if(scale<1f)Bitmap.createScaledBitmap(original,(original.width*scale).toInt(),(original.height*scale).toInt(),true)else original
+            val out=ByteArrayOutputStream();bmp.compress(Bitmap.CompressFormat.JPEG,80,out);prefs.edit().putString("home_bg_data",Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)).apply()
+            if(bmp!==original)bmp.recycle();original.recycle();refreshHomeIfVisible();toast("Homepage background updated")
+        }catch(e:Exception){toast("Could not use this image")}
+    }
+    private fun showHomepageSettings(){
+        val choices=arrayOf("Manage shortcuts","Discover: "+onOff(prefs.getBoolean("discover_enabled",true)),"Choose homepage background","Reset homepage background")
+        AlertDialog.Builder(this).setTitle("Homepage Settings").setItems(choices){_,which->
+            when(which){
+                0->manageHomeShortcuts()
+                1->{val on=!prefs.getBoolean("discover_enabled",true);prefs.edit().putBoolean("discover_enabled",on).apply();refreshHomeIfVisible();toast("Discover "+onOff(on))}
+                2->{val i=Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.type="image/*";i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,REQ_HOME_BG)}
+                3->{prefs.edit().remove("home_bg_data").apply();refreshHomeIfVisible();toast("Background reset")}
+            }
+        }.setNegativeButton("Close",null).show()
+    }
+    private fun manageHomeShortcuts(){
+        val a=homeShortcuts();val labels=Array(a.length()){i->a.getJSONObject(i).optString("name")}
+        AlertDialog.Builder(this).setTitle("Homepage shortcuts").setItems(labels){_,i->editHomeShortcut(i)}.setPositiveButton("Add shortcut"){_,_->editHomeShortcut(-1)}.setNegativeButton("Close",null).show()
+    }
+    private fun editHomeShortcut(index:Int){
+        val a=homeShortcuts();val old=if(index>=0)a.getJSONObject(index)else JSONObject()
+        val box=LinearLayout(this);box.orientation=LinearLayout.VERTICAL;box.setPadding(dp(18),dp(8),dp(18),0)
+        val name=EditText(this);name.hint="Shortcut name";name.setSingleLine();name.setText(old.optString("name"))
+        val url=EditText(this);url.hint="Website URL";url.setSingleLine();url.inputType=android.text.InputType.TYPE_TEXT_VARIATION_URI;url.setText(old.optString("url"));box.addView(name);box.addView(url)
+        val dialog=AlertDialog.Builder(this).setTitle(if(index>=0)"Edit shortcut"else"Add shortcut").setView(box).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create()
+        dialog.setOnShowListener{dialog.getButton(-1).setOnClickListener{
+            val n=name.text.toString().trim();var u=url.text.toString().trim()
+            if(n.isEmpty()||u.isEmpty()){toast("Enter name and URL");return@setOnClickListener}
+            if(!u.startsWith("http://")&&!u.startsWith("https://"))u="https://$u"
+            val item=JSONObject().put("name",n).put("url",u)
+            if(index>=0)a.put(index,item)else a.put(item)
+            prefs.edit().putString("home_shortcuts",a.toString()).apply();dialog.dismiss();refreshHomeIfVisible();manageHomeShortcuts()
+        }}
+        dialog.show()
+    }
     private fun showHome(w: WebView) {
         w.loadDataWithBaseURL(homeUrl, homeHtml(), "text/html", "utf-8", homeUrl)
     }
 
     private fun homeHtml(): String {
         val greetDiv = if (showGreeting) "<div id=\"clock\" class=\"a2\"></div>" else ""
+        val shortcutData = JSONObject.quote(homeShortcuts().toString())
+        val homeBg = prefs.getString("home_bg_data", null) ?: ""
+        val discoverDisplay = if (prefs.getBoolean("discover_enabled", true)) "block" else "none"
         return """
 <!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1937,6 +2000,12 @@ body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 .sb .dv{width:1px;height:24px;background:rgba(255,255,255,.15)}
 .sb .ic{display:flex;align-items:center;justify-content:center;width:36px;height:36px}
 .grid{margin-top:30px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px 6px;width:100%;max-width:520px}
+body[data-theme="light"]{--muted:#292733}body[data-theme="oled"]{--muted:#bcbcc7}body[data-theme="purple"]{--muted:#b8b7ca}
+body.has-home-bg{background-image:linear-gradient(rgba(8,8,14,.42),rgba(8,8,14,.58)),var(--home-bg);background-size:cover;background-position:center;background-attachment:fixed}
+body.has-home-bg[data-theme="light"]{background-image:linear-gradient(rgba(255,255,255,.42),rgba(255,255,255,.58)),var(--home-bg)}
+.sb.glass{background:rgba(255,255,255,.13);backdrop-filter:blur(28px) saturate(1.3);-webkit-backdrop-filter:blur(28px) saturate(1.3);border-color:rgba(255,255,255,.22)}
+body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
+.shortcut-icon{width:34px;height:34px;object-fit:contain;border-radius:9px}.shortcut-fallback{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700}
 .sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:var(--text);text-decoration:none;font-size:13px;font-weight:500;transition:transform .15s}
 .sc:active{opacity:.72}
 .sc i{width:60px;height:60px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);box-shadow:0 6px 16px rgba(0,0,0,.16);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);overflow:hidden}
@@ -1985,17 +2054,8 @@ $greetDiv
 <span class="dv"></span>
 <span class="ic" onclick="event.stopPropagation();location.href='https://lens.google.com/'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.5"/></svg></span>
 </div>
-<div class="grid a4">
-<a class="sc" href="https://m.youtube.com"><i class="glass"><svg viewBox="0 0 24 24"><rect x="1" y="4.5" width="22" height="15" rx="4.5" fill="#FF0000"/><path d="M10 8.8l5.2 3.2L10 15.2z" fill="#fff"/></svg></i>YouTube</a>
-<a class="sc" href="https://www.google.com"><i class="glass"><svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg></i>Google</a>
-<a class="sc" href="https://github.com"><i class="glass"><svg viewBox="0 0 16 16" fill="#fff"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></i>GitHub</a>
-<a class="sc" href="https://m.facebook.com"><i class="glass"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#1877F2"/><path d="M13.5 22v-8h2.7l.5-3.2h-3.2V8.7c0-.9.4-1.7 1.8-1.7h1.5V4.2S15.9 4 14.7 4c-2.5 0-4.2 1.5-4.2 4.3v2.5H7.8V14h2.7v8z" fill="#fff"/></svg></i>Facebook</a>
-<a class="sc" href="https://en.wikipedia.org"><i class="glass"><svg viewBox="0 0 24 24"><text x="12" y="18.5" text-anchor="middle" font-family="serif" font-weight="bold" font-size="20" fill="#fff">W</text></svg></i>Wikipedia</a>
-<a class="sc" href="https://x.com"><i class="glass"><svg viewBox="0 0 24 24" fill="#fff"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></i>X</a>
-<a class="sc" href="https://www.reddit.com"><i class="glass"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#FF4500"/><circle cx="5.4" cy="11.6" r="1.7" fill="#fff"/><circle cx="18.6" cy="11.6" r="1.7" fill="#fff"/><ellipse cx="12" cy="14" rx="6.6" ry="4.6" fill="#fff"/><circle cx="9.6" cy="13.4" r="1.2" fill="#FF4500"/><circle cx="14.4" cy="13.4" r="1.2" fill="#FF4500"/><circle cx="17.6" cy="5.6" r="1.3" fill="#fff"/><path d="M12 9.5l.9-4.1 3.6.8" stroke="#fff" stroke-width="1" fill="none"/></svg></i>Reddit</a>
-<a class="sc" href="https://mail.google.com"><i class="glass"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7l8.5 6.2L20.5 7" stroke="#EA4335" stroke-width="3"/><path d="M3.5 7v11" stroke="#4285F4" stroke-width="3"/><path d="M20.5 7v11" stroke="#34A853" stroke-width="3"/></svg></i>Gmail</a>
-</div>
-<div class="card glass a5">
+<div class="grid a4" id="shortcuts"></div>
+<div class="card glass a5" id="discoverCard" style="display:$discoverDisplay">
 <div class="ch">
 <svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2c1 3-1 4.5-2.5 6.5C8 10.5 7 12 7 14.5A5 5 0 0 0 17 14.5c0-2-1-3.2-2-4.5 0 1.2-.6 2-1.4 2.4C14 9.5 13.5 5 12 2z" fill="url(#fl)"/></svg>
 <b>Discover</b>
@@ -2007,6 +2067,8 @@ $greetDiv
 </div>
 <script>
 window.vxSetTheme=function(t){document.body.setAttribute('data-theme',t||'purple');};
+window.vxSetDiscover=function(on){var d=document.getElementById('discoverCard');if(d)d.style.display=on?'block':'none';};
+(function(){var arr=[];try{arr=JSON.parse($shortcutData);}catch(e){}var grid=document.getElementById('shortcuts');arr.forEach(function(x){var a=document.createElement('a');a.className='sc';a.href=x.url;var i=document.createElement('i');i.className='glass';var im=document.createElement('img');im.className='shortcut-icon';try{im.src='https://www.google.com/s2/favicons?domain='+encodeURIComponent(new URL(x.url).hostname)+'&sz=128';}catch(e){}var fb=document.createElement('span');fb.className='shortcut-fallback';fb.textContent=(x.name||'?').charAt(0).toUpperCase();im.onerror=function(){im.replaceWith(fb);};i.appendChild(im);a.appendChild(i);var t=document.createElement('span');t.textContent=x.name;a.appendChild(t);grid.appendChild(a);});if('$homeBg'.length>0){document.body.classList.add('has-home-bg');document.body.style.setProperty('--home-bg','url("data:image/jpeg;base64,$homeBg")');}})();
 function greet(h){
   if(h>=5&&h<12) return 'Good morning';
   if(h>=12&&h<17) return 'Good afternoon';
@@ -2066,6 +2128,7 @@ window.vxFeedErr=function(){
     }
 
     private fun loadFeed(force: Boolean) {
+        if (!prefs.getBoolean("discover_enabled", true)) { feedJs("window.vxSetDiscover&&window.vxSetDiscover(false)"); return }
         val cached = prefs.getString("feed_json" + feedIdx, null)
         val time = prefs.getLong("feed_time" + feedIdx, 0L)
         if (cached != null) pushFeed(cached)
@@ -2384,6 +2447,7 @@ window.vxFeedErr=function(){
         col.addView(head)
 
         val tools = listOf(
+            Tool(28, "Homepage Settings", "Shortcuts, Discover & background") { showHomepageSettings() },
             Tool(27, "Theme", "Purple, Light & OLED Dark") { showThemeDialog() },
             Tool(10, "Ad Blocker", "AdGuard DNS: " + onOff(adblock)) { adblock = !adblock; tabs[cur].reload() },
             Tool(11, "Incognito Mode", "Browse privately") { newTab("home", true) },
@@ -2414,7 +2478,7 @@ window.vxFeedErr=function(){
         val params = FrameLayout.LayoutParams(width, mp, Gravity.TOP or Gravity.END)
         params.setMargins(0, dp(72), dp(12), dp(14))
         root.addView(panel, params)
-        openOverlay(root)
+        openCornerOverlay(root, panel)
         staggerIn(tileViews)
     }
 
@@ -2556,7 +2620,7 @@ window.vxFeedErr=function(){
             override fun onPageFinished(view: WebView, url: String) {
                 inject(view, url)
                 if (url.startsWith(homeUrl)) {
-                    view.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ")", null)
+                    view.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ");window.vxSetDiscover&&window.vxSetDiscover(" + prefs.getBoolean("discover_enabled", true) + ")", null)
                     val f = forceFeed; forceFeed = false; loadFeed(f)
                 } else if (!incog.contains(view) && shown(url).isNotEmpty() && (url.startsWith("http://") || url.startsWith("https://"))) {
                     val ttl = view.title
