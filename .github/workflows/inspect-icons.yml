@@ -1,0 +1,24 @@
+name: Inspect uploaded icons
+on:
+  push:
+    branches: [feat/privacy-media-downloads-ui]
+    paths:
+      - .github/workflows/inspect-icons.yml
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: List archive images
+        run: |
+          python - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("vortex_icons.zip")
+          for x in z.infolist():
+              if x.filename.lower().endswith((".png", ".webp", ".jpg", ".jpeg", ".xml", ".svg")):
+                  print(f"{x.file_size:>9}  {x.filename}")
+          PY
