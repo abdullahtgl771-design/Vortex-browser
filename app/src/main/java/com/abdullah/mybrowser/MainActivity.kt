@@ -137,6 +137,12 @@ class IconView(ctx: Context, private val kind: Int) : View(ctx) {
             26 -> { c.drawRoundRect(3f, 9f, 21f, 19f, 2.5f, 2.5f, p); path.moveTo(7f, 5f); path.quadTo(12f, 1.5f, 17f, 5f); c.drawPath(path, p) }
             27 -> { c.drawCircle(12f, 12f, 8.5f, p); c.drawCircle(9f, 8.5f, 1.4f, t); c.drawCircle(15f, 8.5f, 1.4f, t); c.drawCircle(8.5f, 14.5f, 1.4f, t); c.drawCircle(15.5f, 14.5f, 1.4f, t) }
             28 -> { c.drawRoundRect(3f, 4f, 21f, 20f, 4f, 4f, p); c.drawLine(7f, 8f, 17f, 8f, p); c.drawLine(7f, 12f, 17f, 12f, p); c.drawLine(7f, 16f, 13f, 16f, p); c.drawCircle(18f, 17f, 2f, t) }
+            29 -> { c.drawLine(12f, 2.5f, 12f, 8f, p); c.drawLine(12f, 16f, 12f, 21.5f, p); c.drawLine(2.5f, 12f, 8f, 12f, p); c.drawLine(16f, 12f, 21.5f, 12f, p); c.drawLine(5.2f, 5.2f, 8.5f, 8.5f, p); c.drawLine(15.5f, 15.5f, 18.8f, 18.8f, p); c.drawLine(18.8f, 5.2f, 15.5f, 8.5f, p); c.drawLine(8.5f, 15.5f, 5.2f, 18.8f, p) }
+            30 -> { c.drawRoundRect(3f, 4f, 21f, 20f, 3f, 3f, p); c.drawCircle(16f, 9f, 2f, p); path.moveTo(4f, 17f); path.lineTo(9f, 12f); path.lineTo(13f, 16f); path.lineTo(16f, 13f); path.lineTo(20f, 17f); c.drawPath(path, p) }
+            31 -> { rect.set(4.5f, 4.5f, 19.5f, 19.5f); c.drawArc(rect, 35f, 290f, false, p); path.moveTo(17f, 3.5f); path.lineTo(20f, 8f); path.lineTo(14.8f, 8.3f); c.drawPath(path, p) }
+            33 -> { c.drawCircle(12f, 12f, 9f, p); c.drawCircle(8f, 9f, 1.4f, t); c.drawCircle(13f, 7f, 1.4f, t); c.drawCircle(17f, 11f, 1.4f, t); c.drawCircle(9f, 16f, 1.4f, t); path.moveTo(14f, 20f); path.quadTo(17f, 18f, 19f, 16f); c.drawPath(path, p) }
+            34 -> { c.drawCircle(12f, 12f, 4f, p); c.drawLine(12f, 2f, 12f, 5f, p); c.drawLine(12f, 19f, 12f, 22f, p); c.drawLine(2f, 12f, 5f, 12f, p); c.drawLine(19f, 12f, 22f, 12f, p); c.drawLine(4.8f, 4.8f, 7f, 7f, p); c.drawLine(17f, 17f, 19.2f, 19.2f, p); c.drawLine(17f, 7f, 19.2f, 4.8f, p); c.drawLine(4.8f, 19.2f, 7f, 17f, p) }
+            35 -> { path.moveTo(17.5f, 3.5f); path.quadTo(8f, 4f, 8f, 12f); path.quadTo(8f, 20f, 17.5f, 20.5f); path.quadTo(12f, 23f, 6f, 19f); path.quadTo(1f, 12f, 6f, 5f); path.quadTo(11f, 1f, 17.5f, 3.5f); c.drawPath(path, p) }
         }
         c.restore()
     }
@@ -1372,6 +1378,26 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
     }
 
+    private fun refreshToolbarBackground() {
+        val raw = prefs.getString("home_bg_data", null)
+        if (raw.isNullOrEmpty()) {
+            toolbarGroup.background = android.graphics.drawable.ColorDrawable(Color.argb(0x18, 0, 0, 0))
+            return
+        }
+        try {
+            val bytes = Base64.decode(raw, Base64.DEFAULT)
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IllegalStateException("Invalid background")
+            val image = android.graphics.drawable.BitmapDrawable(resources, bitmap).apply {
+                gravity = Gravity.FILL
+                alpha = 190
+            }
+            val shade = android.graphics.drawable.ColorDrawable(Color.argb(0x22, 0, 0, 0))
+            toolbarGroup.background = android.graphics.drawable.LayerDrawable(arrayOf(image, shade))
+        } catch (e: Exception) {
+            toolbarGroup.background = android.graphics.drawable.ColorDrawable(Color.argb(0x30, 0, 0, 0))
+        }
+    }
+
     private fun setTheme(mode: String) {
         if (mode !in listOf("purple", "light", "oled")) return
         themeMode = mode
@@ -1386,6 +1412,7 @@ class MainActivity : Activity() {
         tabsBtn.tint = cGray
         progress.progressTintList = ColorStateList.valueOf(cAccent)
         lineThemeRefresh()
+        refreshToolbarBackground()
         for (w in tabs) {
             w.setBackgroundColor(cBg)
             if (shown(w.url).isEmpty()) w.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ")", null)
@@ -1396,7 +1423,7 @@ class MainActivity : Activity() {
     private fun showThemeDialog() {
         val modes = listOf("purple" to "Purple", "light" to "Light", "oled" to "OLED Dark")
         showToolboxSubpage("Appearance", "Choose your browser theme", modes.mapIndexed { i, pair ->
-            Tool(30 + i, pair.second, if (themeMode == pair.first) "Currently selected" else "Tap to apply") {
+            Tool(33 + i, pair.second, if (themeMode == pair.first) "Currently selected" else "Tap to apply") {
                 setTheme(pair.first)
                 val colors = when (themeMode) {
                     "light" -> intArrayOf(Color.parseColor("#F7F6FA"), Color.parseColor("#EFEEF4"))
@@ -1546,6 +1573,7 @@ class MainActivity : Activity() {
         toolbarGroup.orientation = LinearLayout.VERTICAL
         toolbarGroup.addView(toolbar, lp(mp, dp(56)))
         toolbarGroup.addView(line, lp(mp, dp(1)))
+        refreshToolbarBackground()
 
         pull.addView(progress, FrameLayout.LayoutParams(mp, dp(2)))
         val pullLp = FrameLayout.LayoutParams(mp, mp)
@@ -1946,7 +1974,7 @@ class MainActivity : Activity() {
         try{val original=contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}?:throw Exception()
             val scale=minOf(1f,1600f/maxOf(original.width,original.height));val bmp=if(scale<1f)Bitmap.createScaledBitmap(original,(original.width*scale).toInt(),(original.height*scale).toInt(),true)else original
             val out=ByteArrayOutputStream();bmp.compress(Bitmap.CompressFormat.JPEG,80,out);prefs.edit().putString("home_bg_data",Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)).apply()
-            if(bmp!==original)bmp.recycle();original.recycle();refreshHomeIfVisible();toast("Homepage background updated")
+            if(bmp!==original)bmp.recycle();original.recycle();refreshToolbarBackground();refreshHomeIfVisible();toast("Homepage background updated")
         }catch(e:Exception){toast("Could not use this image")}
     }
     private fun showHomepageSettings() {
@@ -1969,6 +1997,7 @@ class MainActivity : Activity() {
             },
             Tool(31, "Reset background", if (hasBg) "Restore the default background" else "Already using default background") {
                 prefs.edit().remove("home_bg_data").apply()
+                refreshToolbarBackground()
                 refreshHomeIfVisible()
                 showHomepageSettings()
             }
@@ -2020,14 +2049,14 @@ body{font-family:sans-serif;color:var(--text);background:var(--bg);min-height:10
 :root{--bg:#07070c;--text:#fff;--muted:#a9a9c4;--surface:rgba(255,255,255,.08);--border:rgba(255,255,255,.15);--accent:#9a86ff;--accent2:#b18cff;--divider:rgba(255,255,255,.08)}
 body[data-theme="light"]{--bg:#f6f5fa;--text:#191625;--muted:#6f6b7d;--surface:rgba(255,255,255,.78);--border:rgba(35,30,55,.14);--accent:#6845d8;--accent2:#9b7af2;--divider:rgba(35,30,55,.12)}
 body[data-theme="oled"]{--bg:#000;--text:#f6f4ff;--muted:#aaa5b8;--surface:#101014;--border:rgba(255,255,255,.13);--accent:#b69cff;--accent2:#d0c0ff;--divider:rgba(255,255,255,.1)}
-body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
+body[data-theme="light"] .waves,body[data-theme="oled"] .waves,body.has-home-bg .waves{display:none}
 .waves{position:fixed;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .wrap{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;padding:42px 16px 40px}
 .glass{background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.18);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .a1{animation:up .6s .02s both}.a2{animation:up .6s .10s both}.a3{animation:up .6s .18s both}.a4{animation:up .6s .26s both}.a5{animation:up .6s .34s both}
-.logo{font-size:30px;font-weight:600;letter-spacing:10px;padding-left:10px;color:var(--text)}
-.logo span{color:var(--accent)}
+.logo{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:32px;font-weight:800;letter-spacing:8px;padding-left:8px;color:var(--text);text-shadow:0 3px 18px rgba(154,134,255,.22)}
+.logo span{color:var(--accent2);text-shadow:0 0 18px rgba(177,140,255,.48)}
 .ul{width:60px;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));margin-top:12px}
 #clock{margin-top:16px;font-size:17px;color:var(--muted)}
 .sb{margin-top:26px;width:100%;max-width:520px;height:58px;border-radius:29px;display:flex;align-items:center;padding:0 10px 0 16px;gap:12px}
@@ -2038,6 +2067,7 @@ body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 .grid{margin-top:30px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px 6px;width:100%;max-width:520px}
 body[data-theme="light"]{--muted:#292733}body[data-theme="oled"]{--muted:#bcbcc7}body[data-theme="purple"]{--muted:#b8b7ca}
 body.has-home-bg{background-image:linear-gradient(rgba(8,8,14,.42),rgba(8,8,14,.58)),var(--home-bg);background-size:cover;background-position:center;background-attachment:fixed}
+body.has-home-bg .waves{display:none}
 body.has-home-bg[data-theme="light"]{background-image:linear-gradient(rgba(255,255,255,.42),rgba(255,255,255,.58)),var(--home-bg)}
 .sb.glass{background:rgba(255,255,255,.13);backdrop-filter:blur(28px) saturate(1.3);-webkit-backdrop-filter:blur(28px) saturate(1.3);border-color:rgba(255,255,255,.22)}
 body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
