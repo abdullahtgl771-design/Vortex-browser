@@ -27,6 +27,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -1309,7 +1311,7 @@ class MainActivity : Activity() {
 
     private fun bgGradient(): GradientDrawable {
         val colors = when (themeMode) {
-            "light" -> intArrayOf(Color.parseColor("#F1EFF7"), Color.parseColor("#FAF9FC"), Color.parseColor("#EDEAF5"))
+            "light" -> intArrayOf(Color.parseColor("#F7F7FA"), Color.parseColor("#F1F0F6"), Color.parseColor("#EDECF3"))
             "oled" -> intArrayOf(Color.BLACK, Color.BLACK, Color.BLACK)
             else -> intArrayOf(Color.parseColor("#150B33"), Color.parseColor("#07070C"), Color.parseColor("#0E0824"))
         }
@@ -1318,13 +1320,15 @@ class MainActivity : Activity() {
 
     private fun glass(radius: Int, top: Int = 0x2E, bottom: Int = 0x12): GradientDrawable {
         val light = themeMode == "light"
-        val rgb = if (light) intArrayOf(30, 24, 48) else intArrayOf(255, 255, 255)
+        val rgb = intArrayOf(255, 255, 255)
+        val aTop = if (light) maxOf(top, 0xB8) else top
+        val aBottom = if (light) maxOf(bottom, 0x92) else bottom
         val g = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(top, rgb[0], rgb[1], rgb[2]), Color.argb(bottom, rgb[0], rgb[1], rgb[2]))
+            intArrayOf(Color.argb(aTop, rgb[0], rgb[1], rgb[2]), Color.argb(aBottom, rgb[0], rgb[1], rgb[2]))
         )
         g.cornerRadius = dp(radius).toFloat()
-        g.setStroke(dp(1), if (light) Color.argb(0x28, 35, 30, 55) else Color.argb(0x40, 255, 255, 255))
+        g.setStroke(dp(1), if (light) Color.argb(0x30, 35, 30, 55) else Color.argb(0x40, 255, 255, 255))
         return g
     }
 
@@ -1352,6 +1356,13 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun lineThemeRefresh() {
+        val color = if (themeMode == "light") Color.argb(0x28, 35, 30, 55) else Color.argb(0x22, 255, 255, 255)
+        toolbarGroup.getChildAt(1)?.setBackgroundColor(color)
+        mainFrame?.background = bgGradient()
+        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+    }
+
     private fun setTheme(mode: String) {
         if (mode !in listOf("purple", "light", "oled")) return
         themeMode = mode
@@ -1365,7 +1376,11 @@ class MainActivity : Activity() {
         plusBtn.tint = cGray
         tabsBtn.tint = cGray
         progress.progressTintList = ColorStateList.valueOf(cAccent)
-        for (w in tabs) w.setBackgroundColor(cBg)
+        lineThemeRefresh()
+        for (w in tabs) {
+            w.setBackgroundColor(cBg)
+            if (shown(w.url).isEmpty()) w.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ")", null)
+        }
         toast("Theme: " + when (mode) { "light" -> "Light"; "oled" -> "OLED Dark"; else -> "Purple" })
     }
 
@@ -1378,6 +1393,7 @@ class MainActivity : Activity() {
             .setSingleChoiceItems(names, selected) { dialog, which ->
                 setTheme(modes[which])
                 dialog.dismiss()
+                closeOverlay()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -1552,8 +1568,14 @@ class MainActivity : Activity() {
         overlay.removeAllViews()
         overlay.addView(v, FrameLayout.LayoutParams(mp, mp))
         overlay.visibility = View.VISIBLE
-        v.alpha = 0f; v.translationY = dp(36).toFloat(); v.scaleX = 0.97f; v.scaleY = 0.97f
-        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
+        v.alpha = 0f
+        v.pivotX = resources.displayMetrics.widthPixels.toFloat()
+        v.pivotY = 0f
+        v.translationY = dp(10).toFloat()
+        v.scaleX = 0.96f
+        v.scaleY = 0.96f
+        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
     }
 
     private fun closeOverlay() {
@@ -1562,8 +1584,12 @@ class MainActivity : Activity() {
         val gen = ++overlayGen
         val child = overlay.getChildAt(0)
         if (child == null) { overlay.visibility = View.GONE; return }
-        child.animate().alpha(0f).translationY(dp(24).toFloat()).setDuration(170).withEndAction {
-            if (gen == overlayGen) { overlay.visibility = View.GONE; overlay.removeAllViews() }
+        child.animate().alpha(0f).translationY(dp(14).toFloat()).scaleX(0.98f).scaleY(0.98f).setDuration(160).withEndAction {
+            if (gen == overlayGen) {
+                overlay.visibility = View.GONE
+                overlay.removeAllViews()
+                if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+            }
         }.start()
     }
 
@@ -1898,10 +1924,10 @@ body[data-theme="oled"]{--bg:#000;--text:#f6f4ff;--muted:#aaa5b8;--surface:#1010
 body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 .waves{position:fixed;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .wrap{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;padding:42px 16px 40px}
-.glass{background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.glass{background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.18);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .a1{animation:up .6s .02s both}.a2{animation:up .6s .10s both}.a3{animation:up .6s .18s both}.a4{animation:up .6s .26s both}.a5{animation:up .6s .34s both}
-.logo{font-size:30px;font-weight:500;letter-spacing:15px;padding-left:15px;color:var(--text)}
+.logo{font-size:30px;font-weight:600;letter-spacing:10px;padding-left:10px;color:var(--text)}
 .logo span{color:var(--accent)}
 .ul{width:60px;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));margin-top:12px}
 #clock{margin-top:16px;font-size:17px;color:var(--muted)}
@@ -1911,10 +1937,10 @@ body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 .sb .dv{width:1px;height:24px;background:rgba(255,255,255,.15)}
 .sb .ic{display:flex;align-items:center;justify-content:center;width:36px;height:36px}
 .grid{margin-top:30px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px 6px;width:100%;max-width:520px}
-.sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:#dcdcec;text-decoration:none;font-size:13px;transition:transform .15s}
+.sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:var(--text);text-decoration:none;font-size:13px;font-weight:500;transition:transform .15s}
 .sc:active{opacity:.72}
-.sc i{width:58px;height:58px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);box-shadow:0 7px 18px rgba(0,0,0,.2);backdrop-filter:blur(14px)}
-.sc svg{width:30px;height:30px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}
+.sc i{width:60px;height:60px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);box-shadow:0 6px 16px rgba(0,0,0,.16);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);overflow:hidden}
+.sc svg{width:34px;height:34px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.10))}
 .sc:nth-child(1) i,.sc:nth-child(2) i,.sc:nth-child(5) i,.sc:nth-child(7) i,.sc:nth-child(8) i{background:#fff;border-color:rgba(20,20,30,.1)}
 .sc:nth-child(3) i{background:#24292f;border-color:#454b54}
 .sc:nth-child(4) i{background:#1877f2;border-color:#1877f2}
@@ -1949,13 +1975,13 @@ body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 <path d="M-20,745 C130,700 250,790 420,730 L420,820 L-20,820 Z" fill="url(#g2)"/>
 </svg>
 <div class="wrap">
-<div class="logo a1">VORTE<span>X</span></div>
+<div class="logo a1">AETHE<span>R</span></div>
 <div class="ul a1"></div>
 $greetDiv
 <div class="sb glass a3" onclick="location.href='aether://search'">
 <svg width="26" height="26" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
 <span class="ph">Search or enter URL</span>
-<span class="ic" onclick="event.stopPropagation();location.href='aether://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
+<span class="ic" onclick="event.stopPropagation();location.href='aether://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
 <span class="dv"></span>
 <span class="ic" onclick="event.stopPropagation();location.href='https://lens.google.com/'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.5"/></svg></span>
 </div>
@@ -2321,31 +2347,40 @@ window.vxFeedErr=function(){
     }
 
     private fun showToolbox() {
-        val sv = ScrollView(this); sv.background = bgGradient()
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.argb(0x58, 0, 0, 0))
+        root.setOnClickListener { closeOverlay() }
+
+        val panel = ScrollView(this)
+        panel.isFillViewport = true
+        val panelColors = when (themeMode) {
+            "light" -> intArrayOf(Color.parseColor("#F7F6FA"), Color.parseColor("#EFEEF4"))
+            "oled" -> intArrayOf(Color.parseColor("#18181B"), Color.parseColor("#09090B"))
+            else -> intArrayOf(Color.parseColor("#292632"), Color.parseColor("#191720"))
+        }
+        val panelBg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, panelColors)
+        panelBg.cornerRadius = dp(28).toFloat()
+        panelBg.setStroke(dp(1), if (themeMode == "light") Color.argb(0x38, 35, 30, 55) else Color.argb(0x44, 255, 255, 255))
+        panel.background = panelBg
+        panel.clipToOutline = true
+        panel.setOnClickListener { /* consume taps inside the menu */ }
+
         val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(14), dp(28), dp(14), dp(28))
-
+        col.setPadding(dp(14), dp(16), dp(14), dp(18))
         val head = LinearLayout(this); head.orientation = LinearLayout.HORIZONTAL; head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(dp(6), 0, dp(6), dp(18))
-
+        head.setPadding(dp(6), 0, dp(2), dp(12))
         val logoId = resources.getIdentifier("logo", "drawable", packageName)
         if (logoId != 0) {
-            val iv = ImageView(this); iv.setImageResource(logoId)
-            head.addView(iv, lp(dp(56), dp(56)))
+            val iv = ImageView(this); iv.setImageResource(logoId); iv.scaleType = ImageView.ScaleType.CENTER_CROP
+            head.addView(iv, lp(dp(44), dp(44)))
         }
-
         val titles = LinearLayout(this); titles.orientation = LinearLayout.VERTICAL; titles.setPadding(dp(12), 0, 0, 0)
-        val nameRow = LinearLayout(this); nameRow.orientation = LinearLayout.HORIZONTAL
-        val n1 = TextView(this); n1.text = "Aether"; n1.textSize = 21f; n1.setTextColor(cAccent)
-        val n2 = TextView(this); n2.text = " Browser"; n2.textSize = 21f; n2.setTextColor(cText)
-        nameRow.addView(n1); nameRow.addView(n2)
-        val subT = TextView(this); subT.text = "Toolbox"; subT.textSize = 13f; subT.setTextColor(cGray)
-        titles.addView(nameRow); titles.addView(subT)
-
-        val close = IconView(this, 7)
+        val n1 = TextView(this); n1.text = "Aether Browser"; n1.textSize = 19f; n1.setTextColor(cText); n1.typeface = Typeface.DEFAULT_BOLD
+        val subT = TextView(this); subT.text = "Quick tools & settings"; subT.textSize = 12f; subT.setTextColor(cGray)
+        titles.addView(n1); titles.addView(subT)
+        val close = IconView(this, 7); close.tint = cGray
         close.setOnClickListener { closeOverlay() }
-
-        head.addView(titles, lp(0, wc, 1f)); head.addView(close, lp(dp(44), dp(44)))
+        head.addView(titles, lp(0, wc, 1f)); head.addView(close, lp(dp(40), dp(40)))
         col.addView(head)
 
         val tools = listOf(
@@ -2362,46 +2397,45 @@ window.vxFeedErr=function(){
             Tool(21, "Reload", "Reload page") { tabs[cur].reload() },
             Tool(25, "Help & Feedback", "Message the developer") { showHelp() }
         )
-
         val tileViews = ArrayList<View>()
-        for (pair in tools.chunked(2)) {
-            val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL
-            for (tool in pair) {
-                val tv = tile(tool)
-                tileViews.add(tv)
-                row.addView(tv, cellLp())
-            }
-            if (pair.size == 1) row.addView(View(this), cellLp())
-            col.addView(row)
+        for (tool in tools) {
+            val tv = tile(tool)
+            tileViews.add(tv)
+            val rowLp = lp(mp, wc)
+            rowLp.setMargins(0, dp(5), 0, dp(5))
+            col.addView(tv, rowLp)
         }
-
         val foot = TextView(this)
-        foot.text = "Aether Tools"; foot.gravity = Gravity.CENTER; foot.textSize = 15f; foot.setTextColor(cAccent)
-        foot.background = glass(28, 0x30, 0x14)
-        val fl = lp(mp, dp(52)); fl.setMargins(dp(6), dp(18), dp(6), 0)
-        col.addView(foot, fl)
-
-        sv.addView(col)
-        openOverlay(sv)
+        foot.text = "Aether Tools"; foot.gravity = Gravity.CENTER; foot.textSize = 13f; foot.setTextColor(cAccent)
+        foot.setPadding(0, dp(12), 0, dp(4))
+        col.addView(foot)
+        panel.addView(col)
+        val width = minOf(resources.displayMetrics.widthPixels - dp(24), dp(390))
+        val params = FrameLayout.LayoutParams(width, mp, Gravity.TOP or Gravity.END)
+        params.setMargins(0, dp(72), dp(12), dp(14))
+        root.addView(panel, params)
+        openOverlay(root)
         staggerIn(tileViews)
     }
 
     private fun tile(tool: Tool): View {
-        val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(16), dp(14), dp(12), dp(14)); card.background = glass(20)
-
-        val top = LinearLayout(this); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
-        val ic = IconView(this, tool.kind); ic.tint = cAccent; ic.ratio = 0.6f; ic.isClickable = false
-        val gap = View(this)
-        val ch = IconView(this, 8); ch.tint = cAccent; ch.isClickable = false
-        top.addView(ic, lp(dp(52), dp(52))); top.addView(gap, lp(0, 1, 1f)); top.addView(ch, lp(dp(28), dp(28)))
-
-        val t1 = TextView(this); t1.text = tool.title; t1.textSize = 16f; t1.setTextColor(cText)
-        val t2 = TextView(this); t2.text = tool.sub; t2.textSize = 12f; t2.setTextColor(cGray)
-
-        card.addView(top)
-        val tl = lp(mp, wc); tl.topMargin = dp(8)
-        card.addView(t1, tl); card.addView(t2)
+        val card = LinearLayout(this); card.orientation = LinearLayout.HORIZONTAL
+        card.gravity = Gravity.CENTER_VERTICAL
+        card.setPadding(dp(12), dp(10), dp(10), dp(10))
+        card.background = glass(18, 0x36, 0x20)
+        val iconBg = FrameLayout(this)
+        iconBg.background = glass(14, 0x40, 0x28)
+        val ic = IconView(this, tool.kind); ic.tint = cAccent; ic.ratio = 0.58f; ic.isClickable = false
+        iconBg.addView(ic, FrameLayout.LayoutParams(mp, mp))
+        val texts = LinearLayout(this); texts.orientation = LinearLayout.VERTICAL
+        texts.setPadding(dp(14), 0, 0, 0)
+        val t1 = TextView(this); t1.text = tool.title; t1.textSize = 15.5f; t1.setTextColor(cText); t1.typeface = Typeface.DEFAULT
+        val t2 = TextView(this); t2.text = tool.sub; t2.textSize = 11.5f; t2.setTextColor(cGray); t2.maxLines = 1; t2.ellipsize = TextUtils.TruncateAt.END
+        texts.addView(t1); texts.addView(t2)
+        val ch = IconView(this, 8); ch.tint = cGray; ch.ratio = 0.48f; ch.isClickable = false
+        card.addView(iconBg, lp(dp(42), dp(42)))
+        card.addView(texts, lp(0, wc, 1f))
+        card.addView(ch, lp(dp(26), dp(36)))
         pressAnim(card)
         card.setOnClickListener { closeOverlay(); tool.action() }
         return card
@@ -2569,14 +2603,9 @@ window.vxFeedErr=function(){
             startDownload(dlUrl, userAgent, contentDisposition, mime)
         }
 
-        w.setOnScrollChangeListener { v, _, sy, _, osy ->
-            if (v === tabs.getOrNull(cur) && fsView == null) {
-                val dy = sy - osy
-                if (sy < dp(40)) showToolbar()
-                else if (dy > dp(4)) hideToolbar()
-                else if (dy < -dp(4)) showToolbar()
-            }
-        }
+        // Keep the address/navigation bar fixed. Moving it while WebView scrolls
+        // changes the touch coordinate space and caused visible wobble on some devices.
+        w.setOnScrollChangeListener { _, _, _, _, _ -> }
 
         tabs.add(w)
         switchTo(tabs.size - 1)
