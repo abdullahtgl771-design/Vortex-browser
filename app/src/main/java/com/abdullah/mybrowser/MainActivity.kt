@@ -300,8 +300,8 @@ class MainActivity : Activity() {
     private var barRunnable: Runnable? = null
     private val speeds = floatArrayOf(0.5f, 1f, 1.25f, 1.5f, 2f)
     private val fits = arrayOf("Fit", "Fill", "Stretch")
-    private val dlFolder = "Aether"
-    private val dlPath = "/storage/emulated/0/Download/Aether"
+    private val dlFolder: String get() = prefs.getString("download_folder", "Aether") ?: "Aether"
+    private val dlPath: String get() = "/storage/emulated/0/Download/" + dlFolder
     private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     @Volatile private var suggestToken = 0
@@ -2932,7 +2932,19 @@ window.vxFeedErr=function(){
         val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], i != 1) }
         AlertDialog.Builder(this).setTitle("Downloads")
             .setMultiChoiceItems(labels, checked) { _, i, value -> prefs.edit().putBoolean(keys[i], value).apply() }
+            .setNeutralButton("Choose folder") { _, _ -> showDownloadFolderDialog() }
             .setPositiveButton("Done", null).show()
+    }
+
+    private fun showDownloadFolderDialog() {
+        val folders = arrayOf("Aether", "Movies/Aether", "Documents/Aether", "Pictures/Aether", "Music/Aether")
+        val current = folders.indexOf(dlFolder).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Download folder")
+            .setSingleChoiceItems(folders, current) { d, which ->
+                prefs.edit().putString("download_folder", folders[which]).apply()
+                d.dismiss()
+                toast("Downloads will be saved in Download/" + folders[which])
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun showUiSettings() {
