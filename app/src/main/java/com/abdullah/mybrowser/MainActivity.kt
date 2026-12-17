@@ -928,11 +928,6 @@ class MainActivity : Activity() {
         searchBox.setHintTextColor(cGray)
         searchBox.background = glass(16, 0x28, 0x14)
         searchBox.setPadding(dp(14), dp(8), dp(14), dp(8))
-        searchBox.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { searchQuery = s?.toString()?.trim().orEmpty(); refresh() }
-            override fun afterTextChanged(s: Editable?) {}
-        })
         val chipViews = ArrayList<TextView>()
         val chipsRow = LinearLayout(this)
         chipsRow.orientation = LinearLayout.HORIZONTAL
@@ -975,6 +970,11 @@ class MainActivity : Activity() {
             }
         }
 
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { searchQuery = s?.toString()?.trim().orEmpty(); refresh() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         for ((i, c) in chipViews.withIndex()) {
             c.setOnClickListener {
                 fcat = i
@@ -3259,8 +3259,9 @@ window.vxFeedErr=function(){
         }
         w.setOnLongClickListener {
             val hit = w.hitTestResult
-            if ((hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) && !hit.extra.isNullOrBlank()) {
-                startDownload(hit.extra, w.settings.userAgentString, null, "image/*")
+            val imageUrl = hit.extra
+            if ((hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) && !imageUrl.isNullOrBlank()) {
+                startDownload(imageUrl, w.settings.userAgentString, null, "image/*")
                 true
             } else false
         }
