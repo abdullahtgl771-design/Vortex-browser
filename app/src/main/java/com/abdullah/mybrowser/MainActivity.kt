@@ -241,6 +241,25 @@ class PullLayout(ctx: Context) : FrameLayout(ctx) {
     }
 }
 
+
+class ScheduledDownloadReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val url = intent.getStringExtra("url") ?: return
+        try {
+            var name = URLUtil.guessFileName(url, null, "video/*")
+            val folder = intent.getStringExtra("folder") ?: "Aether"
+            val request = DownloadManager.Request(Uri.parse(url))
+            request.setTitle(name)
+            request.setDescription("Scheduled by Aether Browser")
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            intent.getStringExtra("ua")?.let { request.addRequestHeader("User-Agent", it) }
+            CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, folder + "/" + name)
+            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+        } catch (_: Exception) { }
+    }
+}
+
 class MainActivity : Activity() {
 
     private val tabs = mutableListOf<WebView>()
@@ -2926,6 +2945,28 @@ window.vxFeedErr=function(){
             }.setNegativeButton("Cancel", null).show()
     }
 
+
+    private fun showScheduleDownloadDialog() {
+        val url = detectedVideoUrl
+        if (url.isNullOrBlank()) { toast("Open a direct video file first"); return }
+        val delays = longArrayOf(60_000L, 5 * 60_000L, 15 * 60_000L, 60 * 60_000L)
+        val labels = arrayOf("In 1 minute", "In 5 minutes", "In 15 minutes", "In 1 hour")
+        AlertDialog.Builder(this).setTitle("Schedule video download")
+            .setItems(labels) { _, which ->
+                val intent = Intent(this, ScheduledDownloadReceiver::class.java)
+                    .putExtra("url", url)
+                    .putExtra("folder", dlFolder)
+                    .putExtra("ua", tabs.getOrNull(cur)?.settings?.userAgentString)
+                val pending = android.app.PendingIntent.getBroadcast(
+                    this, url.hashCode(), intent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val alarm = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
+                alarm.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + delays[which], pending)
+                toast("Video download scheduled " + labels[which].lowercase())
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun showDownloadSettings() {
         val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs", "Open external links in new tabs")
         val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check", "external_links_new_tab")
@@ -2999,6 +3040,7 @@ window.vxFeedErr=function(){
             Tool(17, "Website Permissions", "Manage location and Android app permissions") { showSitePermissionManager() },
             Tool(19, "Video & Media", "Video detection, capture & playback") { showVideoSettings() },
             Tool(20, "Downloads Settings", "Naming and download preferences") { showDownloadSettings() },
+            Tool(12, "Schedule Video Download", "Download a detected direct video later") { showScheduleDownloadDialog() },
             Tool(22, "UI & Navigation", "Toolbar position, buttons & transitions") { showUiSettings() },
             Tool(27, "Theme", "Purple, Light & OLED Dark") { showThemeDialog() },
             Tool(10, "Ad Blocker", "AdGuard DNS: " + onOff(adblock)) { adblock = !adblock; tabs[cur].reload(); dismissToolbox() },
