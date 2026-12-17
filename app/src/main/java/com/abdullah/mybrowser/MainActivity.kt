@@ -2657,6 +2657,25 @@ window.vxFeedErr=function(){
     }
 
 
+    private fun loadEngineLogo(target: ImageView, domain: String) {
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL("https://www.google.com/s2/favicons?domain=" + domain + "&sz=128")
+                    .openConnection() as HttpURLConnection
+                connection.connectTimeout = 4000
+                connection.readTimeout = 4000
+                connection.instanceFollowRedirects = true
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                if (bitmap != null) runOnUiThread { target.setImageBitmap(bitmap) }
+            } catch (_: Exception) {
+                // Keep the built-in search icon as an offline fallback.
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }
+
     private fun showSearchEngineSettings() {
         val dialogBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2680,17 +2699,16 @@ window.vxFeedErr=function(){
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = glass(18, 0x32, 0x18)
             }
-            val logo = TextView(this).apply {
-                text = when (i) { 0 -> "G"; 1 -> "🦆"; else -> "b" }
-                textSize = if (i == 1) 23f else 25f
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                setTextColor(when (i) { 0 -> Color.parseColor("#4285F4"); 1 -> Color.parseColor("#DE7137"); else -> Color.parseColor("#008373") })
+            val logo = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setImageResource(android.R.drawable.ic_menu_search)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(if (themeMode == "light") Color.parseColor("#F0EEF6") else Color.parseColor("#292536"))
                 }
             }
+            loadEngineLogo(logo, arrayOf("google.com", "duckduckgo.com", "bing.com")[i])
             row.addView(logo, lp(dp(46), dp(46)))
             val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
             texts.addView(TextView(this).apply { text = names[i]; textSize = 15f; setTextColor(cText); typeface = Typeface.DEFAULT_BOLD })
