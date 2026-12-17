@@ -338,6 +338,7 @@ class MainActivity : Activity() {
     private var overlayGen = 0
     private var toolboxPopup: PopupWindow? = null
     private var toolboxContent: LinearLayout? = null
+    private var toolboxBackdrop: View? = null
     private var overlayAnchor: View? = null
     private var overlayMotion: AnimatorSet? = null
     private var pendingPerm: PermissionRequest? = null
@@ -3343,14 +3344,26 @@ window.vxFeedErr=function(){
         populateToolboxPage("Aether Browser", "Quick tools & settings", tools, false)
         val width = minOf(resources.displayMetrics.widthPixels - dp(28), dp(390))
         val height = minOf(resources.displayMetrics.heightPixels - tbH - dp(28), dp(660))
+        // A transparent activity-window backdrop handles outside taps with the same close motion.
+        overlay.removeAllViews()
+        val backdrop = View(this)
+        backdrop.setBackgroundColor(Color.TRANSPARENT)
+        backdrop.setOnClickListener { dismissToolbox(true) }
+        overlay.addView(backdrop, FrameLayout.LayoutParams(mp, mp))
+        overlay.visibility = View.VISIBLE
+        toolboxBackdrop = backdrop
+
         val popup = PopupWindow(panel, width, height, false)
-        // Keep Back handling in the Activity so it can run the same anchored close animation as the X button.
-        popup.isOutsideTouchable = true
+        // Keep Back handling in the Activity; outside taps are handled by the backdrop above.
+        popup.isOutsideTouchable = false
         popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         popup.elevation = dp(18).toFloat()
         popup.setOnDismissListener {
             toolboxPopup = null
             toolboxContent = null
+            toolboxBackdrop = null
+            overlay.removeAllViews()
+            overlay.visibility = View.GONE
             if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
         }
         toolboxPopup = popup
