@@ -1562,7 +1562,7 @@ class MainActivity : Activity() {
 
         pull.addView(progress, FrameLayout.LayoutParams(mp, dp(2)))
         val pullLp = FrameLayout.LayoutParams(mp, mp)
-        pullLp.topMargin = tbH
+        pullLp.topMargin = 0
         main.addView(pull, pullLp)
         main.addView(toolbarGroup, FrameLayout.LayoutParams(mp, tbH))
 
@@ -2032,7 +2032,7 @@ class MainActivity : Activity() {
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{font-family:sans-serif;color:var(--text);background:var(--bg);min-height:100vh;overflow-x:hidden}
-body::before{content:"";position:fixed;top:0;left:0;right:0;height:58px;z-index:2;pointer-events:none;background:rgba(18,14,30,.16);backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35)}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:57px;z-index:2;pointer-events:none;background:rgba(18,14,30,.16);backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35)}
 body[data-theme="light"]::before{background:rgba(255,255,255,.18)}
 
 :root{--bg:#07070c;--text:#fff;--muted:#a9a9c4;--surface:rgba(255,255,255,.08);--border:rgba(255,255,255,.15);--accent:#9a86ff;--accent2:#b18cff;--divider:rgba(255,255,255,.08)}
@@ -2040,7 +2040,7 @@ body[data-theme="light"]{--bg:#f6f5fa;--text:#191625;--muted:#6f6b7d;--surface:r
 body[data-theme="oled"]{--bg:#000;--text:#f6f4ff;--muted:#aaa5b8;--surface:#101014;--border:rgba(255,255,255,.13);--accent:#b69cff;--accent2:#d0c0ff;--divider:rgba(255,255,255,.1)}
 body[data-theme="light"] .waves,body[data-theme="oled"] .waves,body.has-home-bg .waves{display:none}
 .waves{position:fixed;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none}
-.wrap{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;padding:42px 16px 40px}
+.wrap{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;padding:99px 16px 40px}
 .glass{background:var(--surface);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.18);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .a1{animation:up .6s .02s both}.a2{animation:up .6s .10s both}.a3{animation:up .6s .18s both}.a4{animation:up .6s .26s both}.a5{animation:up .6s .34s both}
@@ -2060,12 +2060,12 @@ body.has-home-bg .waves{display:none}
 body.has-home-bg[data-theme="light"]{background-image:linear-gradient(rgba(255,255,255,.42),rgba(255,255,255,.58)),var(--home-bg)}
 .sb.glass{background:rgba(255,255,255,.13);backdrop-filter:blur(28px) saturate(1.3);-webkit-backdrop-filter:blur(28px) saturate(1.3);border-color:rgba(255,255,255,.22)}
 body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
-.shortcut-icon{width:34px;height:34px;object-fit:cover;border-radius:50%;border:1px solid #000;background:#fff}.shortcut-fallback{width:34px;height:34px;border-radius:50%;border:1px solid #000;display:flex;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700}
+.shortcut-icon{width:34px;height:34px;object-fit:cover;border-radius:50%;border:0;background:#000}.shortcut-fallback{width:34px;height:34px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700}
 .sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:var(--text);text-decoration:none;font-size:13px;font-weight:500;transition:transform .15s}
 .sc:active{opacity:.72}
 .sc i{width:60px;height:60px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);box-shadow:0 6px 16px rgba(0,0,0,.16);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);overflow:hidden}
 .sc svg{width:34px;height:34px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.10))}
-.sc:nth-child(1) i,.sc:nth-child(2) i,.sc:nth-child(5) i,.sc:nth-child(7) i,.sc:nth-child(8) i{background:#fff;border-color:rgba(20,20,30,.1)}
+.sc:nth-child(1) i,.sc:nth-child(2) i,.sc:nth-child(5) i,.sc:nth-child(7) i,.sc:nth-child(8) i{background:#000;border-color:#000}
 .sc:nth-child(3) i{background:#24292f;border-color:#454b54}
 .sc:nth-child(4) i{background:#1877f2;border-color:#1877f2}
 .sc:nth-child(6) i{background:#080808;border-color:#303030}
