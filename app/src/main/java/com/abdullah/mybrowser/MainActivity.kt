@@ -2725,6 +2725,20 @@ window.vxFeedErr=function(){
         }
     }
 
+    private fun showSitePermissionManager() {
+        val items = arrayOf("Clear saved location permissions", "Open Android app permissions")
+        AlertDialog.Builder(this).setTitle("Website Permissions")
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    GeolocationPermissions.getInstance().clearAll()
+                    toast("Saved location permissions cleared")
+                } else {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName))
+                    try { startActivity(intent) } catch (_: Exception) { toast("Settings unavailable") }
+                }
+            }.setNegativeButton("Close", null).show()
+    }
+
     private fun showPrivacySettings() {
         val labels = arrayOf("Block known trackers", "Accept cookies", "Allow third-party cookies", "HTTPS-only navigation", "Fingerprinting reduction", "Clipboard read warning", "Warn before sending passwords over HTTP", "Block pop-up windows", "Google Safe Browsing", "Auto-clear history when app closes")
         val keys = arrayOf("tracker_blocking", "cookie_control", "third_party_cookies", "https_only", "fingerprint_protection", "clipboard_warn", "password_warn", "popup_blocker", "safe_browsing", "auto_clear_history")
@@ -2783,7 +2797,7 @@ window.vxFeedErr=function(){
         val clipboard = prefBool("clipboard_warn", true)
         val password = prefBool("password_warn", true)
         val fingerprint = prefBool("fingerprint_protection", false)
-        val script = "(function(){if(window.__aetherPrivacyGuards)return;window.__aetherPrivacyGuards=1;" +
+        val script = "(function(){window.__aetherPrivacyGuards=1;" +
             "if(" + clipboard + "){try{if(navigator.clipboard&&navigator.clipboard.readText){const old=navigator.clipboard.readText.bind(navigator.clipboard);navigator.clipboard.readText=()=>confirm('Allow this website to read your clipboard?')?old():Promise.reject(new Error('Denied'));}}catch(e){}}" +
             "if(" + password + "&&location.protocol==='http:'){document.addEventListener('submit',e=>{if(e.target&&e.target.querySelector('input[type=password]')&&!confirm('This page is not secure. Send your password over HTTP?'))e.preventDefault();},true);}" +
             "if(" + fingerprint + "){try{Object.defineProperty(navigator,'hardwareConcurrency',{get:()=>4});Object.defineProperty(navigator,'deviceMemory',{get:()=>4});}catch(e){}}" +
@@ -2937,6 +2951,7 @@ window.vxFeedErr=function(){
         val tools = listOf(
             Tool(28, "Homepage Settings", "Shortcuts, Discover & background") { showHomepageSettings() },
             Tool(18, "Privacy & Security", "Trackers, cookies, HTTPS & site safety") { showPrivacySettings() },
+            Tool(17, "Website Permissions", "Manage location and Android app permissions") { showSitePermissionManager() },
             Tool(19, "Video & Media", "Video detection, capture & playback") { showVideoSettings() },
             Tool(20, "Downloads Settings", "Naming and download preferences") { showDownloadSettings() },
             Tool(22, "UI & Navigation", "Toolbar position, buttons & transitions") { showUiSettings() },
