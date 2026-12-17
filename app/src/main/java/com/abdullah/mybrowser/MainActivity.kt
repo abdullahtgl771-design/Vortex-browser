@@ -689,23 +689,43 @@ class MainActivity : Activity() {
         prefs.edit().putString("dl_hist", a.toString()).apply()
     }
 
+    private fun resolveDownloadFileName(url: String, contentDisposition: String?, mime: String?): String {
+        var name = URLUtil.guessFileName(url, contentDisposition, mime)
+        if (!name.endsWith(".bin", true)) return name
+
+        val base = name.substringBeforeLast(".", name).ifBlank { "download" }
+        val urlName = Uri.parse(url).lastPathSegment.orEmpty()
+        var extension = urlName.substringAfterLast(".", "").takeIf {
+            it.isNotBlank() && it.length <= 8 && it.matches(Regex("[A-Za-z0-9]+")) && !it.equals("bin", true)
+        }
+
+        val cleanMime = mime?.substringBefore(";")?.trim()?.lowercase(Locale.ROOT)
+        if (extension.isNullOrBlank() && !cleanMime.isNullOrBlank()) {
+            extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(cleanMime)
+            if (extension.isNullOrBlank()) {
+                extension = when {
+                    cleanMime == "video/*" -> "mp4"
+                    cleanMime == "audio/*" -> "mp3"
+                    cleanMime == "image/*" -> "jpg"
+                    else -> null
+                }
+            }
+        }
+        return if (!extension.isNullOrBlank()) "$base.$extension" else base
+    }
+
     private fun startDownload(dlUrl: String, ua: String?, cd: String?, mime: String?) {
         if (prefBool("download_duplicate_check", true) && downloadHist.any { it.url == dlUrl }) { toast("This URL is already in your download list"); return }
-        var fileName = URLUtil.guessFileName(dlUrl, cd, mime)
+        var fileName = resolveDownloadFileName(dlUrl, cd, mime)
         if (prefBool("download_auto_rename", true)) {
             val base = fileName.substringBeforeLast(".", fileName)
-            val ext = fileName.substringAfterLast(".", "")
+            val ext = fileName.substringAfterLast(".", "").takeIf { fileName.contains(".") }.orEmpty()
             var n = 1
             while (downloadHist.any { it.name.equals(fileName, true) }) fileName = base + " (" + n++ + ")" + if (ext.isNotEmpty()) ".$ext" else ""
         }
-        if (fileName.endsWith(".bin") && mime != null) {
-            if (mime.contains("video/mp4")) fileName = fileName.replace(".bin", ".mp4")
-            else if (mime.contains("audio/mpeg")) fileName = fileName.replace(".bin", ".mp3")
-            else if (mime.contains("image/")) fileName = fileName.replace(".bin", ".jpg")
-        }
         try {
             val req = DownloadManager.Request(Uri.parse(dlUrl))
-            if (mime != null) req.setMimeType(mime)
+            if (mime != null && !mime.contains("*")) req.setMimeType(mime)
             if (ua != null) req.addRequestHeader("User-Agent", ua)
             val cookie = CookieManager.getInstance().getCookie(dlUrl)
             if (cookie != null) req.addRequestHeader("Cookie", cookie)
