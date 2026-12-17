@@ -255,7 +255,17 @@ class ScheduledDownloadReceiver : BroadcastReceiver() {
             intent.getStringExtra("ua")?.let { request.addRequestHeader("User-Agent", it) }
             CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
             request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, folder + "/" + name)
-            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            val id = (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            val prefs = context.getSharedPreferences("vortex", Context.MODE_PRIVATE)
+            val history = try { JSONArray(prefs.getString("dl_hist", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+            val item = JSONObject()
+            item.put("n", name)
+            item.put("u", url)
+            item.put("p", Environment.getExternalStorageDirectory().path + "/Download/" + folder + "/" + name)
+            item.put("ms", System.currentTimeMillis())
+            item.put("id", id)
+            history.put(item)
+            prefs.edit().putString("dl_hist", history.toString()).apply()
         } catch (_: Exception) { }
     }
 }
