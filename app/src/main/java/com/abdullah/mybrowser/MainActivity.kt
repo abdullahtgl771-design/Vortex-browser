@@ -3228,7 +3228,8 @@ window.vxFeedErr=function(){
           const collect=root=>{let found=[...root.querySelectorAll('video,audio')];root.querySelectorAll('*').forEach(el=>{if(el.shadowRoot)found=found.concat(collect(el.shadowRoot))});return found};
           const report=()=>{try{const all=collect(document);const active=all.filter(m=>!m.paused&&!m.ended);const video=active.some(m=>m.tagName==='VIDEO');if(window.AetherMedia)AetherMedia.onMediaState(active.length>0,document.title||location.hostname,video)}catch(e){}};
           const bind=m=>{if(m.__aetherBound)return;m.__aetherBound=true;['play','playing','pause','ended','emptied','loadedmetadata'].forEach(e=>m.addEventListener(e,report,true));};
-          const scan=()=>{collect(document).forEach(bind);report()};
+          const videoScan=()=>{try{if(true){const vs=collect(document).filter(m=>m.tagName==='VIDEO');const v=vs.find(x=>!x.paused&&!x.ended)||vs.find(x=>x.currentSrc||x.src);if(v){const u=v.currentSrc||v.src||'';if(/^https?:/.test(u)&&window.AetherVideo)AetherVideo.onVideoFound(u)}}}catch(e){}};
+          const scan=()=>{collect(document).forEach(bind);report();if(true)videoScan()};
           new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('visibilitychange',report,true);scan();setInterval(scan,1200);
         })();""";
         web.evaluateJavascript(script, null)
