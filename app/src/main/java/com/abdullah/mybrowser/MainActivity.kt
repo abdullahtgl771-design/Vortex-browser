@@ -2807,8 +2807,8 @@ window.vxFeedErr=function(){
     }
 
     private fun showClearDataCategories() {
-        val labels = arrayOf("Browsing history", "Search history", "Cookies", "Cached files", "Form data", "Saved download list")
-        val checked = booleanArrayOf(true, true, false, true, false, false)
+        val labels = arrayOf("Browsing history", "Search history", "Cookies", "Cached files", "Form data", "Saved download list", "Website storage")
+        val checked = booleanArrayOf(true, true, false, true, false, false, false)
         AlertDialog.Builder(this).setTitle("Clear browsing data")
             .setMultiChoiceItems(labels, checked) { _, i, value -> checked[i] = value }
             .setPositiveButton("Clear selected") { _, _ ->
@@ -2818,7 +2818,7 @@ window.vxFeedErr=function(){
                 if (checked[3]) tabs.forEach { it.clearCache(true) }
                 if (checked[4]) tabs.forEach { it.clearFormData() }
                 if (checked[5]) { downloadHist.clear(); saveDownloads() }
-                WebStorage.getInstance().deleteAllData()
+                if (checked[6]) WebStorage.getInstance().deleteAllData()
                 toast("Selected data cleared")
             }.setNegativeButton("Cancel", null).show()
     }
