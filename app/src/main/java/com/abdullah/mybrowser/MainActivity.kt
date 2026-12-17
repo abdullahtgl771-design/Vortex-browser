@@ -1397,6 +1397,16 @@ class MainActivity : Activity() {
         showToolboxSubpage("Appearance", "Choose your browser theme", modes.mapIndexed { i, pair ->
             Tool(30 + i, pair.second, if (themeMode == pair.first) "Currently selected" else "Tap to apply") {
                 setTheme(pair.first)
+                val colors = when (themeMode) {
+                    "light" -> intArrayOf(Color.parseColor("#F7F6FA"), Color.parseColor("#EFEEF4"))
+                    "oled" -> intArrayOf(Color.parseColor("#18181B"), Color.parseColor("#09090B"))
+                    else -> intArrayOf(Color.parseColor("#292632"), Color.parseColor("#191720"))
+                }
+                val bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
+                bg.cornerRadius = dp(26).toFloat()
+                bg.setStroke(dp(1), if (themeMode == "light") Color.argb(0x38, 35, 30, 55) else Color.argb(0x44, 255, 255, 255))
+                toolboxPopup?.contentView?.background = bg
+                if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(10).toFloat(), dp(10).toFloat(), Shader.TileMode.CLAMP))
                 showThemeDialog()
             }
         })
