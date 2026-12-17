@@ -676,7 +676,7 @@ class MainActivity : Activity() {
             val cookie = CookieManager.getInstance().getCookie(dlUrl)
             if (cookie != null) req.addRequestHeader("Cookie", cookie)
             req.setTitle(fileName)
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            req.setNotificationVisibility(if (prefBool("download_notifications", true)) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED else DownloadManager.Request.VISIBILITY_VISIBLE)
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, dlFolder + "/" + fileName)
             val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             val id = dm.enqueue(req)
@@ -920,6 +920,19 @@ class MainActivity : Activity() {
         sbl.topMargin = dp(8)
         storage.addView(barBg, sbl)
 
+        var searchQuery = ""
+        val searchBox = EditText(this)
+        searchBox.hint = "Search downloads"
+        searchBox.setSingleLine(true)
+        searchBox.setTextColor(cText)
+        searchBox.setHintTextColor(cGray)
+        searchBox.background = glass(16, 0x28, 0x14)
+        searchBox.setPadding(dp(14), dp(8), dp(14), dp(8))
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { searchQuery = s?.toString()?.trim().orEmpty(); refresh() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         val chipViews = ArrayList<TextView>()
         val chipsRow = LinearLayout(this)
         chipsRow.orientation = LinearLayout.HORIZONTAL
@@ -945,7 +958,7 @@ class MainActivity : Activity() {
             list.removeAllViews()
             rows.clear()
             for ((i, c) in chipViews.withIndex()) styleTab(c, i == fcat)
-            val items = downloadHist.filter { fcat == 0 || dlCat(it.name) == fcat }
+            val items = downloadHist.filter { (fcat == 0 || dlCat(it.name) == fcat) && (searchQuery.isEmpty() || it.name.contains(searchQuery, true)) }
             if (items.isEmpty()) {
                 val tv = TextView(this)
                 tv.text = "No downloads yet"
@@ -984,6 +997,7 @@ class MainActivity : Activity() {
 
         page.addView(head)
         page.addView(storage)
+        page.addView(searchBox, lp(mp, dp(44)))
         page.addView(chipsRow)
         page.addView(sv, lp(mp, 0, 1f))
         openOverlay(page)
@@ -1698,13 +1712,15 @@ class MainActivity : Activity() {
         toolbarGroup.orientation = LinearLayout.VERTICAL
         toolbarGroup.addView(toolbar, lp(mp, dp(56)))
         toolbarGroup.addView(line, lp(mp, dp(1)))
+        applyToolbarVisibility()
         refreshToolbarBackground(true)
 
         pull.addView(progress, FrameLayout.LayoutParams(mp, dp(2)))
         val pullLp = FrameLayout.LayoutParams(mp, mp)
         pullLp.topMargin = 0
         main.addView(pull, pullLp)
-        main.addView(toolbarGroup, FrameLayout.LayoutParams(mp, tbH))
+        val toolbarParams = FrameLayout.LayoutParams(mp, tbH, if (prefBool("toolbar_bottom", false)) Gravity.BOTTOM else Gravity.TOP)
+        main.addView(toolbarGroup, toolbarParams)
 
         overlay = FrameLayout(this)
         overlay.visibility = View.GONE
