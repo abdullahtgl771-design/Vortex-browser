@@ -2092,6 +2092,9 @@ class MainActivity : Activity() {
         val shortcutData = JSONObject.quote(homeShortcuts().toString())
         val homeBg = prefs.getString("home_bg_data", null) ?: ""
         val discoverDisplay = if (prefs.getBoolean("discover_enabled", true)) "block" else "none"
+        val searchWidgetStyle = prefs.getString("search_widget_style", "glass") ?: "glass"
+        val searchVoice = prefs.getBoolean("search_widget_voice", true)
+        val searchLens = prefs.getBoolean("search_widget_lens", true)
         return """
 <!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -2126,6 +2129,8 @@ body.has-home-bg{background-image:linear-gradient(rgba(8,8,14,.42),rgba(8,8,14,.
 body.has-home-bg .waves{display:none}
 body.has-home-bg[data-theme="light"]{background-image:linear-gradient(rgba(255,255,255,.42),rgba(255,255,255,.58)),var(--home-bg)}
 .sb.glass{background:rgba(255,255,255,.13);backdrop-filter:blur(28px) saturate(1.3);-webkit-backdrop-filter:blur(28px) saturate(1.3);border-color:rgba(255,255,255,.22)}
+.sb.solid{background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none;border-color:var(--border)}
+.sb.minimal{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;border-color:transparent;box-shadow:none}
 body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
 .shortcut-icon{width:34px;height:34px;object-fit:cover;border-radius:50%;border:0;background:#000}.shortcut-fallback{width:34px;height:34px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700}
 .sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:var(--text);text-decoration:none;font-size:13px;font-weight:500;transition:transform .15s}
@@ -2169,7 +2174,7 @@ body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
 <div class="logo a1">AETHE<span>R</span></div>
 <div class="ul a1"></div>
 $greetDiv
-<div class="sb glass a3" onclick="location.href='aether://search'">
+<div class="sb $searchWidgetStyle a3" onclick="location.href='aether://search'">
 <svg width="26" height="26" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
 <span class="ph">Search or enter URL</span>
 <span class="ic" onclick="event.stopPropagation();location.href='aether://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
