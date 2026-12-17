@@ -2702,6 +2702,8 @@ window.vxFeedErr=function(){
         w.settings.setSupportMultipleWindows(!prefBool("popup_blocker", true))
         if (prefBool("fingerprint_protection", false)) {
             w.settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        } else if (!desktop) {
+            w.settings.userAgentString = WebSettings.getDefaultUserAgent(this)
         }
     }
 
@@ -2787,7 +2789,7 @@ window.vxFeedErr=function(){
             .setPositiveButton("Playback speed") { _, _ ->
                 val options = arrayOf("0.5×", "1×", "1.25×", "1.5×", "2×")
                 AlertDialog.Builder(this).setTitle("Playback speed")
-                    .setItems(options) { _, n -> videoJs("var v=document.querySelector('video');if(v)v.playbackRate=" + floatArrayOf(0.5f,1f,1.25f,1.5f,2f)[n] }.show()
+                    .setItems(options) { _, n -> videoJs("var v=document.querySelector('video');if(v)v.playbackRate=" + floatArrayOf(0.5f,1f,1.25f,1.5f,2f)[n]) }.show()
             }.setNegativeButton("Done", null).show()
     }
 
@@ -3236,6 +3238,7 @@ window.vxFeedErr=function(){
     }
 
     override fun onDestroy() {
+        if (prefBool("auto_clear_history", false)) { webHist.clear(); searchHist.clear(); saveWebHist(); saveSearchHist() }
         if (mediaReceiverRegistered) {
             try { unregisterReceiver(mediaControlReceiver) } catch (_: Exception) { }
             mediaReceiverRegistered = false
