@@ -1570,7 +1570,7 @@ class MainActivity : Activity() {
         overlay.visibility = View.VISIBLE
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
         v.alpha = 0f
-        v.pivotX = v.width.toFloat()
+        v.pivotX = resources.displayMetrics.widthPixels.toFloat()
         v.pivotY = 0f
         v.translationY = dp(10).toFloat()
         v.scaleX = 0.96f
@@ -1981,7 +1981,7 @@ $greetDiv
 <div class="sb glass a3" onclick="location.href='aether://search'">
 <svg width="26" height="26" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
 <span class="ph">Search or enter URL</span>
-<span class="ic" onclick="event.stopPropagation();location.href='aether://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
+<span class="ic" onclick="event.stopPropagation();location.href='aether://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
 <span class="dv"></span>
 <span class="ic" onclick="event.stopPropagation();location.href='https://lens.google.com/'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.5"/></svg></span>
 </div>
@@ -2353,7 +2353,15 @@ window.vxFeedErr=function(){
 
         val panel = ScrollView(this)
         panel.isFillViewport = true
-        panel.background = glass(28, 0xE8, 0xD8)
+        val panelColors = when (themeMode) {
+            "light" -> intArrayOf(Color.parseColor("#F7F6FA"), Color.parseColor("#EFEEF4"))
+            "oled" -> intArrayOf(Color.parseColor("#18181B"), Color.parseColor("#09090B"))
+            else -> intArrayOf(Color.parseColor("#292632"), Color.parseColor("#191720"))
+        }
+        val panelBg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, panelColors)
+        panelBg.cornerRadius = dp(28).toFloat()
+        panelBg.setStroke(dp(1), if (themeMode == "light") Color.argb(0x38, 35, 30, 55) else Color.argb(0x44, 255, 255, 255))
+        panel.background = panelBg
         panel.clipToOutline = true
         panel.setOnClickListener { /* consume taps inside the menu */ }
 
@@ -2393,7 +2401,9 @@ window.vxFeedErr=function(){
         for (tool in tools) {
             val tv = tile(tool)
             tileViews.add(tv)
-            col.addView(tv)
+            val rowLp = lp(mp, wc)
+            rowLp.setMargins(0, dp(5), 0, dp(5))
+            col.addView(tv, rowLp)
         }
         val foot = TextView(this)
         foot.text = "Aether Tools"; foot.gravity = Gravity.CENTER; foot.textSize = 13f; foot.setTextColor(cAccent)
@@ -2426,10 +2436,8 @@ window.vxFeedErr=function(){
         card.addView(iconBg, lp(dp(42), dp(42)))
         card.addView(texts, lp(0, wc, 1f))
         card.addView(ch, lp(dp(26), dp(36)))
-        val margin = lp(mp, wc); margin.setMargins(dp(2), dp(4), dp(2), dp(4))
         pressAnim(card)
         card.setOnClickListener { closeOverlay(); tool.action() }
-        card.tag = margin
         return card
     }
 
