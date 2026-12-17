@@ -280,8 +280,8 @@ class MainActivity : Activity() {
     private var barRunnable: Runnable? = null
     private val speeds = floatArrayOf(0.5f, 1f, 1.25f, 1.5f, 2f)
     private val fits = arrayOf("Fit", "Fill", "Stretch")
-    private val dlFolder = "Vortex"
-    private val dlPath = "/storage/emulated/0/Download/Vortex"
+    private val dlFolder = "Aether"
+    private val dlPath = "/storage/emulated/0/Download/Aether"
     private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     @Volatile private var suggestToken = 0
@@ -302,7 +302,7 @@ class MainActivity : Activity() {
     private val showGreeting = true
 
     private val feedbackUrl = "https://www.facebook.com/share/1CSSRcHBTv/"
-    private val homeUrl = "https://vortex.local/"
+    private val homeUrl = "https://aether.local/"
     private val dohUrl = "https://dns.adguard-dns.com/dns-query"
 
     private val engines = listOf(
@@ -1426,7 +1426,7 @@ class MainActivity : Activity() {
     private fun startVoice() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Search with Vortex")
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Search with Aether")
         try { startActivityForResult(i, 77) } catch (e: Exception) { toast("Voice search not available") }
     }
 
@@ -1613,7 +1613,7 @@ class MainActivity : Activity() {
         startActivity(Intent.createChooser(i, "Share"))
     }
 
-    private fun handleVortex(u: String) {
+    private fun handleAether(u: String) {
         val uri = Uri.parse(u)
         when (uri.host) {
             "voice" -> startVoice()
@@ -1888,7 +1888,7 @@ class MainActivity : Activity() {
         return """
 <!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vortex</title>
+<title>Aether</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{font-family:sans-serif;color:var(--text);background:var(--bg);min-height:100vh;overflow-x:hidden}
@@ -1952,10 +1952,10 @@ body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 <div class="logo a1">VORTE<span>X</span></div>
 <div class="ul a1"></div>
 $greetDiv
-<div class="sb glass a3" onclick="location.href='vortex://search'">
+<div class="sb glass a3" onclick="location.href='aether://search'">
 <svg width="26" height="26" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
 <span class="ph">Search or enter URL</span>
-<span class="ic" onclick="event.stopPropagation();location.href='vortex://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
+<span class="ic" onclick="event.stopPropagation();location.href='aether://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
 <span class="dv"></span>
 <span class="ic" onclick="event.stopPropagation();location.href='https://lens.google.com/'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.5"/></svg></span>
 </div>
@@ -1973,8 +1973,8 @@ $greetDiv
 <div class="ch">
 <svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2c1 3-1 4.5-2.5 6.5C8 10.5 7 12 7 14.5A5 5 0 0 0 17 14.5c0-2-1-3.2-2-4.5 0 1.2-.6 2-1.4 2.4C14 9.5 13.5 5 12 2z" fill="url(#fl)"/></svg>
 <b>Discover</b>
-<a class="ib" id="rf" href="vortex://feed" onclick="this.classList.add('spin')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg></a>
-<a class="ib" href="vortex://feedlang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg></a>
+<a class="ib" id="rf" href="aether://feed" onclick="this.classList.add('spin')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg></a>
+<a class="ib" href="aether://feedlang"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg></a>
 </div>
 <div id="feed"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
 </div>
@@ -2016,7 +2016,7 @@ window.vxFeed=function(json){
     var av=document.createElement('span'); av.className='av'; av.textContent=(x.s||'?').charAt(0).toUpperCase(); m.appendChild(av);
     var sp=document.createElement('span'); sp.textContent=(x.s||'')+(x.m?' \u00b7 '+ago(x.m):''); m.appendChild(sp);
     var sh=document.createElement('i'); sh.className='shr'; sh.innerHTML=SHARE;
-    sh.onclick=function(ev){ ev.preventDefault(); ev.stopPropagation(); location.href='vortex://share?u='+encodeURIComponent(x.l); };
+    sh.onclick=function(ev){ ev.preventDefault(); ev.stopPropagation(); location.href='aether://share?u='+encodeURIComponent(x.l); };
     m.appendChild(sh); a.appendChild(m); f.appendChild(a);
   });
 };
@@ -2273,7 +2273,7 @@ window.vxFeedErr=function(){
 
     private fun editSiteRule() {
         val h = hostOf(tabs[cur].url)
-        if (h == null || h == "vortex.local") { toast("Open a site first"); return }
+        if (h == null || h == "aether.local") { toast("Open a site first"); return }
         showRuleEditor(h.removePrefix("www.").removePrefix("m."))
     }
 
@@ -2284,12 +2284,12 @@ window.vxFeedErr=function(){
             val bmp = Bitmap.createBitmap(w.width, w.height, Bitmap.Config.ARGB_8888)
             w.draw(Canvas(bmp))
             val cv = ContentValues()
-            cv.put(MediaStore.Images.Media.DISPLAY_NAME, "Vortex_" + System.currentTimeMillis() + ".png")
+            cv.put(MediaStore.Images.Media.DISPLAY_NAME, "Aether_" + System.currentTimeMillis() + ".png")
             cv.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= 29) cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Vortex")
+            if (Build.VERSION.SDK_INT >= 29) cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Aether")
             val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return
             contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            toast("Saved: Pictures/Vortex")
+            toast("Saved: Pictures/Aether")
         } catch (e: Exception) { toast("Screenshot save failed") }
     }
 
@@ -2336,7 +2336,7 @@ window.vxFeedErr=function(){
 
         val titles = LinearLayout(this); titles.orientation = LinearLayout.VERTICAL; titles.setPadding(dp(12), 0, 0, 0)
         val nameRow = LinearLayout(this); nameRow.orientation = LinearLayout.HORIZONTAL
-        val n1 = TextView(this); n1.text = "Vortex"; n1.textSize = 21f; n1.setTextColor(cAccent)
+        val n1 = TextView(this); n1.text = "Aether"; n1.textSize = 21f; n1.setTextColor(cAccent)
         val n2 = TextView(this); n2.text = " Browser"; n2.textSize = 21f; n2.setTextColor(cText)
         nameRow.addView(n1); nameRow.addView(n2)
         val subT = TextView(this); subT.text = "Toolbox"; subT.textSize = 13f; subT.setTextColor(cGray)
@@ -2376,7 +2376,7 @@ window.vxFeedErr=function(){
         }
 
         val foot = TextView(this)
-        foot.text = "Vortex Tools"; foot.gravity = Gravity.CENTER; foot.textSize = 15f; foot.setTextColor(cAccent)
+        foot.text = "Aether Tools"; foot.gravity = Gravity.CENTER; foot.textSize = 15f; foot.setTextColor(cAccent)
         foot.background = glass(28, 0x30, 0x14)
         val fl = lp(mp, dp(52)); fl.setMargins(dp(6), dp(18), dp(6), 0)
         col.addView(foot, fl)
@@ -2493,7 +2493,7 @@ window.vxFeedErr=function(){
         w.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url.toString()
-                if (u.startsWith("vortex://")) { handleVortex(u); return true }
+                if (u.startsWith("aether://")) { handleAether(u); return true }
                 return false
             }
 
@@ -2502,7 +2502,7 @@ window.vxFeedErr=function(){
                     val sch = request.url.scheme
                     val host = request.url.host ?: ""
                     val isIp = host.all { it.isDigit() || it == '.' || it == ':' }
-                    if ((sch == "http" || sch == "https") && host.isNotEmpty() && host != "vortex.local" && !isIp) {
+                    if ((sch == "http" || sch == "https") && host.isNotEmpty() && host != "aether.local" && !isIp) {
                         if (blocked.any { host == it || host.endsWith(".$it") } || dohBlocked(host)) {
                             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                         }
