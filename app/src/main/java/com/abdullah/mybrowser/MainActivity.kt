@@ -1041,12 +1041,13 @@ class MainActivity : Activity() {
         if (!toolbarShown) return
         toolbarShown = false
         val l = pull.layoutParams as FrameLayout.LayoutParams
-        l.topMargin = tbH
-        l.bottomMargin = -tbH
+        val bottom = prefBool("toolbar_bottom", false)
+        if (bottom) { l.bottomMargin = tbH; l.topMargin = -tbH } else { l.topMargin = tbH; l.bottomMargin = -tbH }
         pull.layoutParams = l
-        toolbarGroup.animate().translationY(-tbH.toFloat()).setDuration(220)
+        val shift = if (bottom) tbH.toFloat() else -tbH.toFloat()
+        toolbarGroup.animate().translationY(shift).setDuration(220)
             .setInterpolator(DecelerateInterpolator(1.4f)).start()
-        pull.animate().translationY(-tbH.toFloat()).setDuration(220)
+        pull.animate().translationY(shift).setDuration(220)
             .setInterpolator(DecelerateInterpolator(1.4f)).withEndAction {
                 if (!toolbarShown) {
                     val l2 = pull.layoutParams as FrameLayout.LayoutParams
@@ -1062,10 +1063,11 @@ class MainActivity : Activity() {
         if (toolbarShown) return
         toolbarShown = true
         val l = pull.layoutParams as FrameLayout.LayoutParams
-        l.topMargin = tbH
-        l.bottomMargin = -tbH
+        val bottom = prefBool("toolbar_bottom", false)
+        if (bottom) { l.bottomMargin = tbH; l.topMargin = -tbH } else { l.topMargin = tbH; l.bottomMargin = -tbH }
         pull.layoutParams = l
-        pull.translationY = -tbH.toFloat()
+        val shift = if (bottom) tbH.toFloat() else -tbH.toFloat()
+        pull.translationY = shift
         pull.animate().translationY(0f).setDuration(220)
             .setInterpolator(DecelerateInterpolator(1.4f)).withEndAction {
                 if (toolbarShown) {
@@ -2878,8 +2880,8 @@ window.vxFeedErr=function(){
     }
 
     private fun showDownloadSettings() {
-        val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs")
-        val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check")
+        val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs", "Open external links in new tabs")
+        val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check", "external_links_new_tab")
         val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], i != 1) }
         AlertDialog.Builder(this).setTitle("Downloads")
             .setMultiChoiceItems(labels, checked) { _, i, value -> prefs.edit().putBoolean(keys[i], value).apply() }
