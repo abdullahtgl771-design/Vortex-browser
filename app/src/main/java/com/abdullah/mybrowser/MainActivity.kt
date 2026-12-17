@@ -3290,6 +3290,7 @@ window.vxFeedErr=function(){
 
     override fun onDestroy() {
         if (prefBool("auto_clear_history", false)) { webHist.clear(); searchHist.clear(); saveWebHist(); saveSearchHist() }
+        if (prefBool("auto_clear_history", false)) { webHist.clear(); searchHist.clear(); saveWebHist(); saveSearchHist() }
         if (mediaReceiverRegistered) {
             try { unregisterReceiver(mediaControlReceiver) } catch (_: Exception) { }
             mediaReceiverRegistered = false
