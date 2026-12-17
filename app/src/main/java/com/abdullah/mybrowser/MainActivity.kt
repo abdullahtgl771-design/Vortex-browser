@@ -1377,6 +1377,7 @@ class MainActivity : Activity() {
         pill.background = glass(22, 0x58, 0x38)
         pillBg = pill.background as GradientDrawable
         toolbarGroup.background = glass(0, 0x58, 0x38)
+        toolbar.background = glass(0, 0x58, 0x38)
         homeBtn.tint = cGray
         plusBtn.tint = cGray
         tabsBtn.tint = cGray
@@ -1572,10 +1573,14 @@ class MainActivity : Activity() {
     private fun openCornerOverlay(root: View, panel: View) {
         overlayGen++; overlay.removeAllViews(); overlay.addView(root, FrameLayout.LayoutParams(mp,mp)); overlay.visibility=View.VISIBLE
         if(Build.VERSION.SDK_INT>=31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(),dp(16).toFloat(),Shader.TileMode.CLAMP))
-        root.alpha=0f; panel.pivotX=(resources.displayMetrics.widthPixels-dp(12)).toFloat(); panel.pivotY=0f
-        panel.scaleX=.82f; panel.scaleY=.82f; panel.translationX=dp(12).toFloat(); panel.translationY=-dp(8).toFloat(); panel.alpha=0f
+        root.alpha=0f
         root.animate().alpha(1f).setDuration(120).start()
-        panel.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f).alpha(1f).setDuration(280).setInterpolator(DecelerateInterpolator(1.7f)).start()
+        panel.post {
+            panel.pivotX=panel.width.toFloat(); panel.pivotY=0f
+            panel.scaleX=.82f; panel.scaleY=.82f; panel.translationX=dp(12).toFloat(); panel.translationY=-dp(8).toFloat(); panel.alpha=0f
+            panel.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f).alpha(1f)
+                .setDuration(280).setInterpolator(DecelerateInterpolator(1.7f)).start()
+        }
     }
     private fun openOverlay(v: View) {
         overlayGen++
@@ -1921,7 +1926,10 @@ class MainActivity : Activity() {
 
     private fun homeShortcuts(): JSONArray {
         val raw=prefs.getString("home_shortcuts",null)
-        if(raw!=null) return try{JSONArray(raw)}catch(e:Exception){JSONArray()}
+        if(raw!=null) {
+            val saved=try{JSONArray(raw)}catch(e:Exception){JSONArray()}
+            if(saved.length()>=6) return saved
+        }
         val a=JSONArray()
         listOf("YouTube|https://m.youtube.com","Google|https://www.google.com","GitHub|https://github.com","Facebook|https://m.facebook.com","Wikipedia|https://en.wikipedia.org","X|https://x.com","Reddit|https://www.reddit.com","Gmail|https://mail.google.com").forEach{val p=it.split("|",limit=2);a.put(JSONObject().put("name",p[0]).put("url",p[1]))}
         prefs.edit().putString("home_shortcuts",a.toString()).apply();return a
@@ -1953,7 +1961,7 @@ class MainActivity : Activity() {
         val a=homeShortcuts();val old=if(index>=0)a.getJSONObject(index)else JSONObject()
         val box=LinearLayout(this);box.orientation=LinearLayout.VERTICAL;box.setPadding(dp(18),dp(8),dp(18),0)
         val name=EditText(this);name.hint="Shortcut name";name.setSingleLine();name.setText(old.optString("name"))
-        val url=EditText(this);url.hint="Website URL";url.setSingleLine();url.inputType=android.text.InputType.TYPE_TEXT_VARIATION_URI;url.setText(old.optString("url"));box.addView(name);box.addView(url)
+        val url=EditText(this);url.hint="Website URL";url.setSingleLine();url.inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI;url.setText(old.optString("url"));box.addView(name);box.addView(url)
         val dialog=AlertDialog.Builder(this).setTitle(if(index>=0)"Edit shortcut"else"Add shortcut").setView(box).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create()
         dialog.setOnShowListener{dialog.getButton(-1).setOnClickListener{
             val n=name.text.toString().trim();var u=url.text.toString().trim()
