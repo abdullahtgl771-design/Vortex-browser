@@ -1372,40 +1372,19 @@ class MainActivity : Activity() {
     }
 
     private fun lineThemeRefresh() {
-        val color = if (themeMode == "light") Color.argb(0x28, 35, 30, 55) else Color.argb(0x22, 255, 255, 255)
-        toolbarGroup.getChildAt(1)?.setBackgroundColor(color)
         mainFrame?.background = bgGradient()
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
     }
 
-    private fun refreshToolbarBackground() {
-        // Keep the toolbar independent from the homepage wallpaper.
-        // A translucent theme-tinted glass surface lets the page show through
-        // without copying, scaling, or compressing the user's wallpaper here.
-        val colors = when (themeMode) {
-            "light" -> intArrayOf(
-                Color.argb(0xD8, 246, 245, 250),
-                Color.argb(0xC8, 238, 234, 244)
-            )
-            "oled" -> intArrayOf(
-                Color.argb(0xD8, 8, 8, 10),
-                Color.argb(0xC8, 0, 0, 0)
-            )
-            else -> intArrayOf(
-                Color.argb(0xD0, 25, 16, 48),
-                Color.argb(0xC0, 15, 10, 31)
-            )
-        }
-        toolbarGroup.background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            colors
-        ).apply {
-            setStroke(
-                dp(1),
-                if (themeMode == "light") Color.argb(0x28, 35, 30, 55)
-                else Color.argb(0x30, 255, 255, 255)
-            )
-        }
+    private fun refreshToolbarBackground(isHome: Boolean = tabs.getOrNull(cur)?.let { shown(it.url).isEmpty() } ?: true) {
+        // Homepage: let the WebView's fixed backdrop-filter layer provide the blur.
+        // Regular websites: keep the browser toolbar solid black.
+        toolbarGroup.background = android.graphics.drawable.ColorDrawable(
+            if (isHome) Color.TRANSPARENT else Color.BLACK
+        )
+        toolbar.background = android.graphics.drawable.ColorDrawable(
+            if (isHome) Color.TRANSPARENT else Color.BLACK
+        )
     }
     private fun setTheme(mode: String) {
         if (mode !in listOf("purple", "light", "oled")) return
@@ -1554,7 +1533,7 @@ class MainActivity : Activity() {
         toolbar.addView(menuBtn, lp(dp(44), dp(44)))
 
         val line = View(this)
-        line.setBackgroundColor(Color.argb(0x22, 255, 255, 255))
+        line.visibility = View.GONE
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         progress.max = 100; progress.visibility = View.GONE
@@ -1582,7 +1561,7 @@ class MainActivity : Activity() {
         toolbarGroup.orientation = LinearLayout.VERTICAL
         toolbarGroup.addView(toolbar, lp(mp, dp(56)))
         toolbarGroup.addView(line, lp(mp, dp(1)))
-        refreshToolbarBackground()
+        refreshToolbarBackground(true)
 
         pull.addView(progress, FrameLayout.LayoutParams(mp, dp(2)))
         val pullLp = FrameLayout.LayoutParams(mp, mp)
@@ -1601,6 +1580,7 @@ class MainActivity : Activity() {
 
     private fun updateToolbar(u: String?) {
         val home = shown(u).isEmpty()
+        refreshToolbarBackground(home)
         val wasHidden = pill.visibility != View.VISIBLE
         pill.visibility = if (home) View.GONE else View.VISIBLE
         spacer.visibility = if (home) View.VISIBLE else View.GONE
@@ -2055,6 +2035,9 @@ class MainActivity : Activity() {
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{font-family:sans-serif;color:var(--text);background:var(--bg);min-height:100vh;overflow-x:hidden}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:58px;z-index:2;pointer-events:none;background:rgba(18,14,30,.16);backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35)}
+body[data-theme="light"]::before{background:rgba(255,255,255,.18)}
+
 :root{--bg:#07070c;--text:#fff;--muted:#a9a9c4;--surface:rgba(255,255,255,.08);--border:rgba(255,255,255,.15);--accent:#9a86ff;--accent2:#b18cff;--divider:rgba(255,255,255,.08)}
 body[data-theme="light"]{--bg:#f6f5fa;--text:#191625;--muted:#6f6b7d;--surface:rgba(255,255,255,.78);--border:rgba(35,30,55,.14);--accent:#6845d8;--accent2:#9b7af2;--divider:rgba(35,30,55,.12)}
 body[data-theme="oled"]{--bg:#000;--text:#f6f4ff;--muted:#aaa5b8;--surface:#101014;--border:rgba(255,255,255,.13);--accent:#b69cff;--accent2:#d0c0ff;--divider:rgba(255,255,255,.1)}
@@ -2080,7 +2063,7 @@ body.has-home-bg .waves{display:none}
 body.has-home-bg[data-theme="light"]{background-image:linear-gradient(rgba(255,255,255,.42),rgba(255,255,255,.58)),var(--home-bg)}
 .sb.glass{background:rgba(255,255,255,.13);backdrop-filter:blur(28px) saturate(1.3);-webkit-backdrop-filter:blur(28px) saturate(1.3);border-color:rgba(255,255,255,.22)}
 body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
-.shortcut-icon{width:34px;height:34px;object-fit:contain;border-radius:9px}.shortcut-fallback{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700}
+.shortcut-icon{width:34px;height:34px;object-fit:cover;border-radius:50%;border:1px solid #000;background:#fff}.shortcut-fallback{width:34px;height:34px;border-radius:50%;border:1px solid #000;display:flex;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700}
 .sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:var(--text);text-decoration:none;font-size:13px;font-weight:500;transition:transform .15s}
 .sc:active{opacity:.72}
 .sc i{width:60px;height:60px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);box-shadow:0 6px 16px rgba(0,0,0,.16);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);overflow:hidden}
