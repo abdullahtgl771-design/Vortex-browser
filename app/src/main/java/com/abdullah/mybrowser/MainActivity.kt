@@ -15,6 +15,11 @@ import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
+import android.util.Rational
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ContentValues
@@ -313,6 +318,7 @@ class MainActivity : Activity() {
     private var adblock = true
     private var desktop = false
     private var engineIdx = 0
+    private var backgroundAudioEnabled = true
     private var feedIdx = 0
     private val showGreeting = true
 
@@ -364,13 +370,42 @@ class MainActivity : Activity() {
         themeMode = prefs.getString("theme", "purple") ?: "purple"
         if (themeMode !in listOf("purple", "light", "oled")) themeMode = "purple"
         engineIdx = prefs.getInt("engine", 0).coerceIn(0, engines.size - 1)
+        backgroundAudioEnabled = prefs.getBoolean("background_audio", true)
         feedIdx = prefs.getInt("feed", 0).coerceIn(0, feeds.size - 1)
         loadRules()
         loadHistory()
         loadDownloads()
         applyNativeTheme()
         buildUi()
-        newTab(intent?.data?.toString() ?: "home")
+        val launchUrl = intent?.data?.toString()
+        if (!launchUrl.isNullOrBlank()) newTab(launchUrl) else restoreSession()
+    }
+
+    override fun onPause() {
+        saveSession()
+        if (!backgroundAudioEnabled) {
+            tabs.forEach { it.onPause() }
+            tabs.firstOrNull()?.pauseTimers()
+        }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        tabs.firstOrNull()?.resumeTimers()
+        tabs.forEach { it.onResume() }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && fsView != null) {
+            try {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            } catch (_: Exception) { }
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -404,6 +439,37 @@ class MainActivity : Activity() {
             cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
         }
         if (requestCode == REQ_HOME_BG && resultCode == RESULT_OK) data?.data?.let { saveHomeBackground(it) }
+    }
+
+
+    private fun saveSession() {
+        if (!::prefs.isInitialized) return
+        val saved = JSONArray()
+        var active = 0
+        var kept = 0
+        for (i in tabs.indices) {
+            val w = tabs[i]
+            if (incog.contains(w)) continue
+            val raw = w.url
+            val url = if (raw.isNullOrBlank() || shown(raw).isEmpty() || raw.startsWith(homeUrl)) "home" else raw
+            saved.put(url)
+            if (i == cur) active = kept
+            kept++
+        }
+        if (saved.length() == 0) saved.put("home")
+        prefs.edit().putString("session_tabs", saved.toString()).putInt("session_current", active.coerceIn(0, saved.length() - 1)).apply()
+    }
+
+    private fun restoreSession() {
+        val raw = prefs.getString("session_tabs", null)
+        val saved = try { if (raw.isNullOrBlank()) JSONArray() else JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        if (saved.length() == 0) { newTab("home"); return }
+        val active = prefs.getInt("session_current", 0).coerceIn(0, saved.length() - 1)
+        for (i in 0 until saved.length()) {
+            val url = saved.optString(i, "home")
+            newTab(if (url == "home") "home" else url)
+        }
+        if (tabs.isNotEmpty()) switchTo(active.coerceIn(0, tabs.size - 1))
     }
 
     private fun hasPerm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -1968,6 +2034,7 @@ class MainActivity : Activity() {
         val hasBg = !prefs.getString("home_bg_data", null).isNullOrEmpty()
         val items = listOf(
             Tool(28, "Manage shortcuts", "${homeShortcuts().length()} shortcuts · add, edit or remove") { manageHomeShortcuts() },
+            Tool(30, "Search bar widget", "Change style and show or hide buttons") { showSearchWidgetSettings() },
             Tool(29, "Discover", if (discover) "Enabled · tap to turn off" else "Disabled · tap to turn on") {
                 prefs.edit().putBoolean("discover_enabled", !discover).apply()
                 refreshHomeIfVisible()
@@ -2025,6 +2092,12 @@ class MainActivity : Activity() {
         val shortcutData = JSONObject.quote(homeShortcuts().toString())
         val homeBg = prefs.getString("home_bg_data", null) ?: ""
         val discoverDisplay = if (prefs.getBoolean("discover_enabled", true)) "block" else "none"
+        val searchWidgetStyle = prefs.getString("search_widget_style", "glass") ?: "glass"
+        val searchVoice = prefs.getBoolean("search_widget_voice", true)
+        val searchLens = prefs.getBoolean("search_widget_lens", true)
+        val voiceStyle = if (searchVoice) "" else "display:none"
+        val lensStyle = if (searchLens) "" else "display:none"
+        val dividerStyle = if (searchVoice && searchLens) "" else "display:none"
         return """
 <!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -2059,6 +2132,8 @@ body.has-home-bg{background-image:linear-gradient(rgba(8,8,14,.42),rgba(8,8,14,.
 body.has-home-bg .waves{display:none}
 body.has-home-bg[data-theme="light"]{background-image:linear-gradient(rgba(255,255,255,.42),rgba(255,255,255,.58)),var(--home-bg)}
 .sb.glass{background:rgba(255,255,255,.13);backdrop-filter:blur(28px) saturate(1.3);-webkit-backdrop-filter:blur(28px) saturate(1.3);border-color:rgba(255,255,255,.22)}
+.sb.solid{background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none;border-color:var(--border)}
+.sb.minimal{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;border-color:transparent;box-shadow:none}
 body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
 .shortcut-icon{width:34px;height:34px;object-fit:cover;border-radius:50%;border:0;background:#000}.shortcut-fallback{width:34px;height:34px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700}
 .sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:var(--text);text-decoration:none;font-size:13px;font-weight:500;transition:transform .15s}
@@ -2102,12 +2177,12 @@ body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
 <div class="logo a1">AETHE<span>R</span></div>
 <div class="ul a1"></div>
 $greetDiv
-<div class="sb glass a3" onclick="location.href='aether://search'">
+<div class="sb $searchWidgetStyle a3" onclick="location.href='aether://search'">
 <svg width="26" height="26" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
 <span class="ph">Search or enter URL</span>
-<span class="ic" onclick="event.stopPropagation();location.href='aether://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
-<span class="dv"></span>
-<span class="ic" onclick="event.stopPropagation();location.href='https://lens.google.com/'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.5"/></svg></span>
+<span class="ic" style="$voiceStyle" onclick="event.stopPropagation();location.href='aether://voice'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span>
+<span class="dv" style="$dividerStyle"></span>
+<span class="ic" style="$lensStyle" onclick="event.stopPropagation();location.href='https://lens.google.com/'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.5"/></svg></span>
 </div>
 <div class="grid a4" id="shortcuts"></div>
 <div class="card glass a5" id="discoverCard" style="display:$discoverDisplay">
@@ -2455,6 +2530,83 @@ window.vxFeedErr=function(){
         toast("Search engine: " + engines[engineIdx].first)
     }
 
+
+    private fun showSearchEngineSettings() {
+        val labels = arrayOf("🌐  Google", "🦆  DuckDuckGo", "🅱  Bing")
+        AlertDialog.Builder(this)
+            .setTitle("Search Engine")
+            .setSingleChoiceItems(labels, engineIdx) { dialog, which ->
+                engineIdx = which
+                prefs.edit().putInt("engine", engineIdx).apply()
+                dialog.dismiss()
+                toast("Search engine: " + engines[engineIdx].first)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showSearchWidgetSettings() {
+        val styles = arrayOf("Glass", "Solid", "Minimal")
+        val selected = when (prefs.getString("search_widget_style", "glass")) {
+            "solid" -> 1
+            "minimal" -> 2
+            else -> 0
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Search Bar Appearance")
+            .setSingleChoiceItems(styles, selected) { dialog, which ->
+                val value = arrayOf("glass", "solid", "minimal")[which]
+                prefs.edit().putString("search_widget_style", value).apply()
+                refreshHomeIfVisible()
+                dialog.dismiss()
+            }
+            .setNeutralButton("Button visibility") { _, _ -> showSearchWidgetButtons() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showSearchWidgetButtons() {
+        val labels = arrayOf("Voice search button", "Google Lens button")
+        val checked = booleanArrayOf(prefs.getBoolean("search_widget_voice", true), prefs.getBoolean("search_widget_lens", true))
+        AlertDialog.Builder(this)
+            .setTitle("Search Bar Buttons")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                prefs.edit().putBoolean(if (which == 0) "search_widget_voice" else "search_widget_lens", isChecked).apply()
+                refreshHomeIfVisible()
+            }
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun toggleBackgroundAudio() {
+        backgroundAudioEnabled = !backgroundAudioEnabled
+        prefs.edit().putBoolean("background_audio", backgroundAudioEnabled).apply()
+        toast(if (backgroundAudioEnabled) "Background audio enabled" else "Background audio disabled")
+        dismissToolbox()
+    }
+
+    private fun installAndCreateShortcut() {
+        val url = tabs.getOrNull(cur)?.url
+        if (url.isNullOrBlank() || shown(url).isEmpty()) { toast("Open a website first"); return }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { toast("Shortcut pinning is not supported"); return }
+        val manager = getSystemService(ShortcutManager::class.java)
+        if (manager == null || !manager.isRequestPinShortcutSupported) { toast("Your launcher does not support pinned shortcuts"); return }
+        val title = (tabs.getOrNull(cur)?.title ?: hostOf(url) ?: "Website").take(35)
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val info = ShortcutInfo.Builder(this, "aether_" + url.hashCode())
+            .setShortLabel(title.take(25))
+            .setLongLabel(title)
+            .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(intent)
+            .build()
+        if (manager.requestPinShortcut(info, null)) toast("Shortcut request sent") else toast("Could not create shortcut")
+    }
+
+
     private fun showHelp() {
         AlertDialog.Builder(this)
             .setTitle("Help & Feedback")
@@ -2494,7 +2646,9 @@ window.vxFeedErr=function(){
             Tool(14, "Desktop Mode", "Desktop site: " + onOff(desktop)) { dismissToolbox(); toggleDesktop() },
             Tool(15, "Downloads", "Progress and saved files") { dismissToolbox(); showDownloadsPage() },
             Tool(16, "Share Page", "Share current page") { dismissToolbox(); sharePage() },
-            Tool(6, "Search Engine", engines[engineIdx].first) { dismissToolbox(); cycleEngine() },
+            Tool(6, "Search Engine", engines[engineIdx].first + " · choose provider") { dismissToolbox(); showSearchEngineSettings() },
+            Tool(5, "Background Audio", if (backgroundAudioEnabled) "Enabled · keep audio playing in background" else "Disabled · tap to enable") { toggleBackgroundAudio() },
+            Tool(26, "Install and create shortcut", "Add this website to your home screen") { dismissToolbox(); installAndCreateShortcut() },
             Tool(23, "History", "Websites and searches") { dismissToolbox(); showHistory(false) },
             Tool(24, "Clear History", "Delete browsing data") { dismissToolbox(); showClearDialog() },
             Tool(21, "Reload", "Reload page") { dismissToolbox(); tabs[cur].reload() },
