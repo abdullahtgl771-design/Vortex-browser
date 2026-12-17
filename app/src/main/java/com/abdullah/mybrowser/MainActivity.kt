@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.text.format.Formatter
 import android.util.Base64
 import android.view.WindowManager
+import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -1789,13 +1790,40 @@ class MainActivity : Activity() {
         }
     }
     private fun overlayPivotFor(anchor: View?, target: View): Pair<Float, Float> {
-        if (anchor == null) return Pair(resources.displayMetrics.widthPixels.toFloat(), 0f)
+        if (anchor == null || target.width == 0 || target.height == 0) return Pair(target.width / 2f, target.height / 2f)
         val anchorPos = IntArray(2); val targetPos = IntArray(2)
-        anchor.getLocationOnScreen(anchorPos); target.getLocationOnScreen(targetPos)
+        // Both coordinates must use the same window space. Mixing screen and view coordinates
+        // offsets the pivot by system-bar insets and makes the panel grow from the wrong place.
+        anchor.getLocationInWindow(anchorPos); target.getLocationInWindow(targetPos)
         return Pair(
             (anchorPos[0] + anchor.width / 2f - targetPos[0]).coerceIn(0f, target.width.toFloat()),
             (anchorPos[1] + anchor.height / 2f - targetPos[1]).coerceIn(0f, target.height.toFloat())
         )
+    }
+
+    private fun runParallelOverlayAnimation(target: View, opening: Boolean, anchored: Boolean, onEnd: (() -> Unit)? = null) {
+        target.animate().cancel()
+        val small = if (anchored) 0.14f else 0.96f
+        val startAlpha = if (anchored) 0.28f else 0f
+        val duration = if (opening) { if (anchored) 360L else 250L } else { if (anchored) 260L else 170L }
+        val scale = if (opening) 1f else small
+        val alpha = if (opening) 1f else 0f
+        val tx = if (opening) 0f else if (anchored) dp(2).toFloat() else 0f
+        val ty = if (opening) 0f else if (anchored) dp(2).toFloat() else dp(8).toFloat()
+        val set = AnimatorSet()
+        set.playTogether(
+            ObjectAnimator.ofFloat(target, View.SCALE_X, target.scaleX, scale),
+            ObjectAnimator.ofFloat(target, View.SCALE_Y, target.scaleY, scale),
+            ObjectAnimator.ofFloat(target, View.ALPHA, target.alpha, alpha),
+            ObjectAnimator.ofFloat(target, View.TRANSLATION_X, target.translationX, tx),
+            ObjectAnimator.ofFloat(target, View.TRANSLATION_Y, target.translationY, ty)
+        )
+        set.duration = duration
+        set.interpolator = if (opening) DecelerateInterpolator(1.65f) else AccelerateInterpolator(1.45f)
+        if (onEnd != null) set.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) { onEnd() }
+        })
+        set.start()
     }
 
     private fun openOverlay(v: View, anchor: View? = null) {
@@ -1808,13 +1836,12 @@ class MainActivity : Activity() {
         v.post {
             val pivot = overlayPivotFor(anchor, v)
             v.pivotX = pivot.first; v.pivotY = pivot.second
-            v.alpha = if (anchor != null) 0.72f else 0f
+            v.scaleX = if (anchor != null) 0.14f else 0.96f
+            v.scaleY = if (anchor != null) 0.14f else 0.96f
+            v.alpha = if (anchor != null) 0.28f else 0f
+            v.translationX = 0f
             v.translationY = if (anchor != null) 0f else dp(10).toFloat()
-            v.scaleX = if (anchor != null) 0.055f else 0.96f
-            v.scaleY = if (anchor != null) 0.055f else 0.96f
-            v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setDuration(if (anchor != null) 310 else 240)
-                .setInterpolator(DecelerateInterpolator(1.7f)).start()
+            runParallelOverlayAnimation(v, true, anchor != null)
         }
     }
 
@@ -1827,19 +1854,14 @@ class MainActivity : Activity() {
         val anchor = overlayAnchor
         val pivot = overlayPivotFor(anchor, child)
         child.pivotX = pivot.first; child.pivotY = pivot.second
-        child.animate().cancel()
-        child.animate().alpha(0f).translationY(0f)
-            .scaleX(if (anchor != null) 0.055f else 0.98f)
-            .scaleY(if (anchor != null) 0.055f else 0.98f)
-            .setDuration(if (anchor != null) 220 else 160)
-            .setInterpolator(AccelerateInterpolator(1.5f)).withEndAction {
-                if (gen == overlayGen) {
-                    overlay.visibility = View.GONE
-                    overlay.removeAllViews()
-                    overlayAnchor = null
-                    if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
-                }
-            }.start()
+        runParallelOverlayAnimation(child, false, anchor != null) {
+            if (gen == overlayGen) {
+                overlay.visibility = View.GONE
+                overlay.removeAllViews()
+                overlayAnchor = null
+                if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+            }
+        }
     }
 
     private fun looksLikeUrl(t: String): Boolean =
@@ -3306,28 +3328,29 @@ window.vxFeedErr=function(){
         toolboxPopup = popup
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(10).toFloat(), dp(10).toFloat(), Shader.TileMode.CLAMP))
         popup.showAsDropDown(menuBtn, -dp(8), dp(4), Gravity.END)
-        panel.pivotX = panel.width.toFloat()
-        panel.pivotY = 0f
-        panel.alpha = 0f
-        panel.scaleX = 0.88f
-        panel.scaleY = 0.88f
-        panel.translationX = dp(12).toFloat()
-        panel.translationY = -dp(8).toFloat()
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
-            .setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        panel.post {
+            val pivot = overlayPivotFor(menuBtn, panel)
+            panel.pivotX = pivot.first
+            panel.pivotY = pivot.second
+            panel.alpha = 0.28f
+            panel.scaleX = 0.14f
+            panel.scaleY = 0.14f
+            panel.translationX = 0f
+            panel.translationY = 0f
+            runParallelOverlayAnimation(panel, true, true)
+        }
     }
 
     private fun dismissToolbox(animate: Boolean = false) {
         val popup = toolboxPopup ?: return
         val panel = popup.contentView
         if (animate && popup.isShowing && panel != null) {
-            panel.animate().cancel()
-            panel.pivotX = panel.width.toFloat()
-            panel.pivotY = 0f
-            panel.animate().alpha(0f).scaleX(0.06f).scaleY(0.06f)
-                .translationX(dp(10).toFloat()).translationY(-dp(6).toFloat())
-                .setDuration(190).setInterpolator(AccelerateInterpolator(1.5f))
-                .withEndAction { if (toolboxPopup === popup) popup.dismiss() }.start()
+            val pivot = overlayPivotFor(menuBtn, panel)
+            panel.pivotX = pivot.first
+            panel.pivotY = pivot.second
+            runParallelOverlayAnimation(panel, false, true) {
+                if (toolboxPopup === popup) popup.dismiss()
+            }
             return
         }
         popup.dismiss()
