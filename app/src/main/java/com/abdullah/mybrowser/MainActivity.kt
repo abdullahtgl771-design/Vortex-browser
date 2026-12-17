@@ -15,11 +15,9 @@ import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.PictureInPictureParams
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
-import android.util.Rational
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ContentValues
@@ -27,7 +25,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
-import android.content.res.Configuration
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -354,9 +351,7 @@ class MainActivity : Activity() {
     private var engineIdx = 0
     private var backgroundAudioEnabled = true
     @Volatile private var mediaPlaying = false
-    @Volatile private var mediaVideoPlaying = false
     private var mediaReceiverRegistered = false
-    private var notificationPermissionAsked = false
     private var detectedVideoUrl: String? = null
     private var videoQuickButton: TextView? = null
     private val mediaQueue = mutableListOf<String>()
@@ -426,6 +421,7 @@ class MainActivity : Activity() {
         loadDownloads()
         applyNativeTheme()
         buildUi()
+        requestNotificationPermissionOnLaunch()
         registerMediaReceiver()
         val launchUrl = intent?.data?.toString()
         if (!launchUrl.isNullOrBlank()) newTab(launchUrl) else restoreSession()
@@ -446,28 +442,15 @@ class MainActivity : Activity() {
         tabs.forEach { it.onResume() }
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        // Only enter PiP when the user enabled it and a video is actively playing.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            prefBool("floating_video_enabled", true) &&
-            mediaPlaying && mediaVideoPlaying) {
-            try {
-                val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(false)
-                enterPictureInPictureMode(builder.build())
-            } catch (_: Exception) { }
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        if (isInPictureInPictureMode) {
-            if (::toolbarGroup.isInitialized) toolbarGroup.visibility = View.GONE
-            if (::overlay.isInitialized) overlay.visibility = View.GONE
-            dismissToolbox()
-        } else {
-            if (::toolbarGroup.isInitialized) toolbarGroup.visibility = View.VISIBLE
+    private fun requestNotificationPermissionOnLaunch() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
+                }
+            }
         }
     }
 
@@ -482,12 +465,7 @@ class MainActivity : Activity() {
 
     private fun onWebMediaState(playing: Boolean, title: String?, hasVideo: Boolean) {
         mediaPlaying = playing
-        mediaVideoPlaying = playing && hasVideo
         if (playing) {
-            if (Build.VERSION.SDK_INT >= 33 && prefBool("download_notifications", true) && !notificationPermissionAsked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionAsked = true
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
-            }
             val intent = Intent(this, MediaPlaybackService::class.java).apply {
                 action = MediaPlaybackService.ACTION_START
                 putExtra(MediaPlaybackService.EXTRA_TITLE, title?.take(180)?.ifBlank { "Media playing" } ?: "Media playing")
@@ -502,14 +480,7 @@ class MainActivity : Activity() {
             }
             try { startService(intent) } catch (_: Exception) { }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mediaVideoPlaying) {
-            try {
-                val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(true)
-                setPictureInPictureParams(builder.build())
-            } catch (_: Exception) { }
-        }
-    }
+     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
@@ -2977,7 +2948,6 @@ window.vxFeedErr=function(){
             "download_auto_rename" to true,
             "download_notifications" to true,
             "download_duplicate_check" to true,
-            "floating_video_enabled" to true,
             "toolbar_home" to true,
             "toolbar_new_tab" to true,
             "toolbar_tabs" to true,
@@ -3315,12 +3285,6 @@ window.vxFeedErr=function(){
             Tool(15, "Downloads", "Progress and saved files") { dismissToolbox(); showDownloadsPage() },
             Tool(16, "Share Page", "Share current page") { dismissToolbox(); sharePage() },
             Tool(6, "Search Engine", engines[engineIdx].first + " · choose provider") { dismissToolbox(); showSearchEngineSettings() },
-            Tool(13, "Floating Video", if (prefBool("floating_video_enabled", true)) "Enabled · PiP only while video plays" else "Disabled · tap to enable") {
-                val enabled = !prefBool("floating_video_enabled", true)
-                prefs.edit().putBoolean("floating_video_enabled", enabled).apply()
-                toast(if (enabled) "Floating video enabled" else "Floating video disabled")
-                showToolbox()
-            },
             Tool(5, "Background Audio", if (backgroundAudioEnabled) "Enabled · keep audio playing in background" else "Disabled · tap to enable") { toggleBackgroundAudio() },
             Tool(26, "Install and create shortcut", "Add this website to your home screen") { dismissToolbox(); installAndCreateShortcut() },
             Tool(23, "History", "Websites and searches") { dismissToolbox(); showHistory(false) },
@@ -3543,7 +3507,6 @@ window.vxFeedErr=function(){
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 if (view === tabs.getOrNull(cur)) {
                     mediaPlaying = false
-                    mediaVideoPlaying = false
                     urlBar.text = display(url)
                     updateToolbar(url)
                     showToolbar()
