@@ -2034,6 +2034,7 @@ class MainActivity : Activity() {
         val hasBg = !prefs.getString("home_bg_data", null).isNullOrEmpty()
         val items = listOf(
             Tool(28, "Manage shortcuts", "${homeShortcuts().length()} shortcuts · add, edit or remove") { manageHomeShortcuts() },
+            Tool(30, "Search bar widget", "Change style and show or hide buttons") { showSearchWidgetSettings() },
             Tool(29, "Discover", if (discover) "Enabled · tap to turn off" else "Disabled · tap to turn on") {
                 prefs.edit().putBoolean("discover_enabled", !discover).apply()
                 refreshHomeIfVisible()
@@ -2521,6 +2522,83 @@ window.vxFeedErr=function(){
         toast("Search engine: " + engines[engineIdx].first)
     }
 
+
+    private fun showSearchEngineSettings() {
+        val labels = arrayOf("🌐  Google", "🦆  DuckDuckGo", "🅱  Bing")
+        AlertDialog.Builder(this)
+            .setTitle("Search Engine")
+            .setSingleChoiceItems(labels, engineIdx) { dialog, which ->
+                engineIdx = which
+                prefs.edit().putInt("engine", engineIdx).apply()
+                dialog.dismiss()
+                toast("Search engine: " + engines[engineIdx].first)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showSearchWidgetSettings() {
+        val styles = arrayOf("Glass", "Solid", "Minimal")
+        val selected = when (prefs.getString("search_widget_style", "glass")) {
+            "solid" -> 1
+            "minimal" -> 2
+            else -> 0
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Search Bar Appearance")
+            .setSingleChoiceItems(styles, selected) { dialog, which ->
+                val value = arrayOf("glass", "solid", "minimal")[which]
+                prefs.edit().putString("search_widget_style", value).apply()
+                refreshHomeIfVisible()
+                dialog.dismiss()
+            }
+            .setNeutralButton("Button visibility") { _, _ -> showSearchWidgetButtons() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showSearchWidgetButtons() {
+        val labels = arrayOf("Voice search button", "Google Lens button")
+        val checked = booleanArrayOf(prefs.getBoolean("search_widget_voice", true), prefs.getBoolean("search_widget_lens", true))
+        AlertDialog.Builder(this)
+            .setTitle("Search Bar Buttons")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                prefs.edit().putBoolean(if (which == 0) "search_widget_voice" else "search_widget_lens", isChecked).apply()
+                refreshHomeIfVisible()
+            }
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun toggleBackgroundAudio() {
+        backgroundAudioEnabled = !backgroundAudioEnabled
+        prefs.edit().putBoolean("background_audio", backgroundAudioEnabled).apply()
+        toast(if (backgroundAudioEnabled) "Background audio enabled" else "Background audio disabled")
+        dismissToolbox()
+    }
+
+    private fun installAndCreateShortcut() {
+        val url = tabs.getOrNull(cur)?.url
+        if (url.isNullOrBlank() || shown(url).isEmpty()) { toast("Open a website first"); return }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { toast("Shortcut pinning is not supported"); return }
+        val manager = getSystemService(ShortcutManager::class.java)
+        if (manager == null || !manager.isRequestPinShortcutSupported) { toast("Your launcher does not support pinned shortcuts"); return }
+        val title = (tabs.getOrNull(cur)?.title ?: hostOf(url) ?: "Website").take(35)
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val info = ShortcutInfo.Builder(this, "aether_" + url.hashCode())
+            .setShortLabel(title.take(25))
+            .setLongLabel(title)
+            .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(intent)
+            .build()
+        if (manager.requestPinShortcut(info, null)) toast("Shortcut request sent") else toast("Could not create shortcut")
+    }
+
+
     private fun showHelp() {
         AlertDialog.Builder(this)
             .setTitle("Help & Feedback")
@@ -2560,7 +2638,9 @@ window.vxFeedErr=function(){
             Tool(14, "Desktop Mode", "Desktop site: " + onOff(desktop)) { dismissToolbox(); toggleDesktop() },
             Tool(15, "Downloads", "Progress and saved files") { dismissToolbox(); showDownloadsPage() },
             Tool(16, "Share Page", "Share current page") { dismissToolbox(); sharePage() },
-            Tool(6, "Search Engine", engines[engineIdx].first) { dismissToolbox(); cycleEngine() },
+            Tool(6, "Search Engine", engines[engineIdx].first + " · choose provider") { dismissToolbox(); showSearchEngineSettings() },
+            Tool(5, "Background Audio", if (backgroundAudioEnabled) "Enabled · keep audio playing in background" else "Disabled · tap to enable") { toggleBackgroundAudio() },
+            Tool(26, "Install and create shortcut", "Add this website to your home screen") { dismissToolbox(); installAndCreateShortcut() },
             Tool(23, "History", "Websites and searches") { dismissToolbox(); showHistory(false) },
             Tool(24, "Clear History", "Delete browsing data") { dismissToolbox(); showClearDialog() },
             Tool(21, "Reload", "Reload page") { dismissToolbox(); tabs[cur].reload() },
