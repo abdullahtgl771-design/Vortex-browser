@@ -2182,9 +2182,25 @@ class MainActivity : Activity() {
                 val q = et.text.toString(); closeOverlay(); submitQuery(q); true
             } else false
         }
-        openOverlay(page, pill)
+        // Search gets its own upward entrance: lift the page first, then reveal the input.
+        overlayGen++
+        overlayAnchor = null
+        overlay.removeAllViews()
+        overlay.addView(page, FrameLayout.LayoutParams(mp, mp))
+        overlay.visibility = View.VISIBLE
+        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
+        page.alpha = 0f
+        page.translationY = dp(34).toFloat()
+        page.scaleX = 1f
+        page.scaleY = 1f
+        box.alpha = 0f
+        box.translationY = dp(12).toFloat()
+        page.animate().alpha(1f).translationY(0f).setDuration(280L)
+            .setInterpolator(DecelerateInterpolator(1.5f)).start()
+        box.animate().alpha(1f).translationY(0f).setStartDelay(110L).setDuration(240L)
+            .setInterpolator(DecelerateInterpolator(1.5f)).start()
         et.selectAll()
-        page.postDelayed({ if (overlay.getChildAt(0) === page) showKeyboard(et) }, 370L)
+        page.postDelayed({ if (overlay.getChildAt(0) === page) showKeyboard(et) }, 390L)
     }
 
     private fun homeShortcuts(): JSONArray {
@@ -3327,7 +3343,8 @@ window.vxFeedErr=function(){
         populateToolboxPage("Aether Browser", "Quick tools & settings", tools, false)
         val width = minOf(resources.displayMetrics.widthPixels - dp(28), dp(390))
         val height = minOf(resources.displayMetrics.heightPixels - tbH - dp(28), dp(660))
-        val popup = PopupWindow(panel, width, height, true)
+        val popup = PopupWindow(panel, width, height, false)
+        // Keep Back handling in the Activity so it can run the same anchored close animation as the X button.
         popup.isOutsideTouchable = true
         popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         popup.elevation = dp(18).toFloat()
@@ -3463,7 +3480,7 @@ window.vxFeedErr=function(){
         sv.addView(col)
         page.addView(head); page.addView(sv, lp(mp, 0, 1f))
         openOverlay(page, tabsBtn)
-        staggerIn(cards)
+        // Let the parent panel finish its anchored motion without child animations fighting it.
     }
 
     private fun tabCard(i: Int): View {
@@ -3479,7 +3496,14 @@ window.vxFeedErr=function(){
 
         val head = LinearLayout(this); head.orientation = LinearLayout.HORIZONTAL; head.gravity = Gravity.CENTER_VERTICAL
         val tv = TextView(this); tv.text = name; tv.textSize = 12f; tv.setTextColor(cText); tv.maxLines = 1; tv.ellipsize = TextUtils.TruncateAt.END; tv.setPadding(dp(4), 0, 0, 0)
-        val x = IconView(this, 7); x.ratio = 0.5f; x.setOnClickListener { closeTabAt(i); showTabsPage() }
+        val x = IconView(this, 7); x.ratio = 0.5f
+        x.setOnClickListener {
+            closeTabAt(i)
+            closeOverlay()
+            handler.postDelayed({
+                if (!isFinishing && overlay.visibility != View.VISIBLE) showTabsPage()
+            }, 230L)
+        }
         head.addView(tv, lp(0, wc, 1f)); head.addView(x, lp(dp(32), dp(32)))
 
         val iv = ImageView(this); iv.scaleType = ImageView.ScaleType.CENTER_CROP; iv.setBackgroundColor(cBg)
