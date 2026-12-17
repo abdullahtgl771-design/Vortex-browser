@@ -1357,6 +1357,15 @@ class MainActivity : Activity() {
         themeMode = mode
         prefs.edit().putString("theme", mode).apply()
         applyNativeTheme()
+        urlBar.setTextColor(cText)
+        urlBar.setHintTextColor(cGray)
+        pill.background = glass(22)
+        pillBg = pill.background as GradientDrawable
+        homeBtn.tint = cGray
+        plusBtn.tint = cGray
+        tabsBtn.tint = cGray
+        progress.progressTintList = ColorStateList.valueOf(cAccent)
+        for (w in tabs) w.setBackgroundColor(cBg)
         toast("Theme: " + when (mode) { "light" -> "Light"; "oled" -> "OLED Dark"; else -> "Purple" })
     }
 
@@ -1904,8 +1913,13 @@ body[data-theme="light"] .waves,body[data-theme="oled"] .waves{display:none}
 .grid{margin-top:30px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px 6px;width:100%;max-width:520px}
 .sc{display:flex;flex-direction:column;align-items:center;gap:9px;color:#dcdcec;text-decoration:none;font-size:13px;transition:transform .15s}
 .sc:active{opacity:.72}
-.sc i{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center}
-.sc svg{width:28px;height:28px}
+.sc i{width:58px;height:58px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);box-shadow:0 7px 18px rgba(0,0,0,.2);backdrop-filter:blur(14px)}
+.sc svg{width:30px;height:30px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}
+.sc:nth-child(1) i,.sc:nth-child(2) i,.sc:nth-child(5) i,.sc:nth-child(7) i,.sc:nth-child(8) i{background:#fff;border-color:rgba(20,20,30,.1)}
+.sc:nth-child(3) i{background:#24292f;border-color:#454b54}
+.sc:nth-child(4) i{background:#1877f2;border-color:#1877f2}
+.sc:nth-child(6) i{background:#080808;border-color:#303030}
+.sc:nth-child(5) svg text{fill:#202124}
 .card{margin-top:30px;width:100%;max-width:520px;border-radius:26px;padding:6px 16px 12px}
 .ch{display:flex;align-items:center;gap:12px;padding:12px 0}
 .ch b{flex:1;font-weight:500;font-size:19px}
