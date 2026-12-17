@@ -15,6 +15,11 @@ import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
+import android.util.Rational
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ContentValues
@@ -313,6 +318,7 @@ class MainActivity : Activity() {
     private var adblock = true
     private var desktop = false
     private var engineIdx = 0
+    private var backgroundAudioEnabled = true
     private var feedIdx = 0
     private val showGreeting = true
 
@@ -364,13 +370,42 @@ class MainActivity : Activity() {
         themeMode = prefs.getString("theme", "purple") ?: "purple"
         if (themeMode !in listOf("purple", "light", "oled")) themeMode = "purple"
         engineIdx = prefs.getInt("engine", 0).coerceIn(0, engines.size - 1)
+        backgroundAudioEnabled = prefs.getBoolean("background_audio", true)
         feedIdx = prefs.getInt("feed", 0).coerceIn(0, feeds.size - 1)
         loadRules()
         loadHistory()
         loadDownloads()
         applyNativeTheme()
         buildUi()
-        newTab(intent?.data?.toString() ?: "home")
+        val launchUrl = intent?.data?.toString()
+        if (!launchUrl.isNullOrBlank()) newTab(launchUrl) else restoreSession()
+    }
+
+    override fun onPause() {
+        saveSession()
+        if (!backgroundAudioEnabled) {
+            tabs.forEach { it.onPause() }
+            WebView.pauseTimers()
+        }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        WebView.resumeTimers()
+        tabs.forEach { it.onResume() }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && fsView != null) {
+            try {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            } catch (_: Exception) { }
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -404,6 +439,37 @@ class MainActivity : Activity() {
             cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
         }
         if (requestCode == REQ_HOME_BG && resultCode == RESULT_OK) data?.data?.let { saveHomeBackground(it) }
+    }
+
+
+    private fun saveSession() {
+        if (!::prefs.isInitialized) return
+        val saved = JSONArray()
+        var active = 0
+        var kept = 0
+        for (i in tabs.indices) {
+            val w = tabs[i]
+            if (incog.contains(w)) continue
+            val raw = w.url
+            val url = if (raw.isNullOrBlank() || shown(raw).isEmpty() || raw.startsWith(homeUrl)) "home" else raw
+            saved.put(url)
+            if (i == cur) active = kept
+            kept++
+        }
+        if (saved.length() == 0) saved.put("home")
+        prefs.edit().putString("session_tabs", saved.toString()).putInt("session_current", active.coerceIn(0, saved.length() - 1)).apply()
+    }
+
+    private fun restoreSession() {
+        val raw = prefs.getString("session_tabs", null)
+        val saved = try { if (raw.isNullOrBlank()) JSONArray() else JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        if (saved.length() == 0) { newTab("home"); return }
+        val active = prefs.getInt("session_current", 0).coerceIn(0, saved.length() - 1)
+        for (i in 0 until saved.length()) {
+            val url = saved.optString(i, "home")
+            newTab(if (url == "home") "home" else url)
+        }
+        if (tabs.isNotEmpty()) switchTo(active.coerceIn(0, tabs.size - 1))
     }
 
     private fun hasPerm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
