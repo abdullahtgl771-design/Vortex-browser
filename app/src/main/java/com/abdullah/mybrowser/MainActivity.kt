@@ -244,6 +244,7 @@ class MainActivity : Activity() {
     private lateinit var homeBtn: IconView
     private lateinit var plusBtn: IconView
     private lateinit var tabsBtn: IconView
+    private lateinit var menuBtn: IconView
     private lateinit var prefs: SharedPreferences
 
     private val rules = mutableListOf<Rule>()
@@ -1502,7 +1503,7 @@ class MainActivity : Activity() {
         plusBtn.setOnClickListener { newTab("home") }
         tabsBtn = IconView(this, 3)
         tabsBtn.setOnClickListener { showTabsPage() }
-        val menuBtn = IconView(this, 4); menuBtn.tint = cGray
+        menuBtn = IconView(this, 4); menuBtn.tint = cGray
         homeBtn.tint = cGray
         plusBtn.tint = cGray
         tabsBtn.tint = cGray
@@ -2494,7 +2495,7 @@ window.vxFeedErr=function(){
         }
         toolboxPopup = popup
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(10).toFloat(), dp(10).toFloat(), Shader.TileMode.CLAMP))
-        popup.showAtLocation(toolbarGroup, Gravity.TOP or Gravity.END, dp(10), tbH + dp(7))
+        popup.showAsDropDown(menuBtn, -dp(8), dp(4), Gravity.END)
         panel.pivotX = panel.width.toFloat()
         panel.pivotY = 0f
         panel.alpha = 0f
