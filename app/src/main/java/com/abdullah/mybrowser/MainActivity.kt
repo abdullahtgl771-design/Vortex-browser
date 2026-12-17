@@ -343,6 +343,8 @@ class MainActivity : Activity() {
     private var overlayMotion: AnimatorSet? = null
     private var overlayStartScale = 0.14f
     private var backdropBlurMotion: android.animation.ValueAnimator? = null
+    private var backdropBlurRadius = 0f
+    private var overlayCloseDown = false
     private var pendingPerm: PermissionRequest? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCb: GeolocationPermissions.Callback? = null
@@ -1842,13 +1844,14 @@ class MainActivity : Activity() {
     private fun animateBackdropBlur(opening: Boolean) {
         if (Build.VERSION.SDK_INT < 31) return
         backdropBlurMotion?.cancel()
-        val from = if (opening) 0f else 16f
+        val from = backdropBlurRadius
         val to = if (opening) 16f else 0f
         val animator = android.animation.ValueAnimator.ofFloat(from, to)
         animator.duration = if (opening) 340L else 220L
         animator.interpolator = DecelerateInterpolator(1.5f)
         animator.addUpdateListener {
             val radius = it.animatedValue as Float
+            backdropBlurRadius = radius
             mainFrame?.setRenderEffect(
                 if (radius > 0.15f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP) else null
             )
@@ -1858,6 +1861,7 @@ class MainActivity : Activity() {
     }
 
     private fun openOverlay(v: View, anchor: View? = null, startScale: Float = if (anchor != null) 0.14f else 0.96f) {
+        overlayCloseDown = false
         overlayGen++
         overlayAnchor = anchor
         overlayStartScale = startScale
@@ -1886,15 +1890,25 @@ class MainActivity : Activity() {
         val pivot = overlayPivotFor(anchor, child)
         child.pivotX = pivot.first; child.pivotY = pivot.second
         animateBackdropBlur(false)
-        runParallelOverlayAnimation(child, false, anchor != null, overlayStartScale) {
+        val finishClose = {
             if (gen == overlayGen) {
                 overlay.visibility = View.GONE
                 overlay.removeAllViews()
                 overlayAnchor = null
+                overlayCloseDown = false
                 hideKeyboard()
-                backdropBlurMotion?.cancel()
                 if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+                backdropBlurRadius = 0f
             }
+        }
+        if (overlayCloseDown) {
+            overlayMotion?.cancel()
+            child.animate().cancel()
+            child.animate().alpha(0f).translationY(dp(34).toFloat())
+                .setDuration(240L).setInterpolator(AccelerateInterpolator(1.15f))
+                .withEndAction { finishClose() }.start()
+        } else {
+            runParallelOverlayAnimation(child, false, anchor != null, overlayStartScale) { finishClose() }
         }
     }
 
@@ -2207,12 +2221,13 @@ class MainActivity : Activity() {
             } else false
         }
         // Search gets its own upward entrance: lift the page first, then reveal the input.
+        overlayCloseDown = true
         overlayGen++
         overlayAnchor = null
         overlay.removeAllViews()
         overlay.addView(page, FrameLayout.LayoutParams(mp, mp))
         overlay.visibility = View.VISIBLE
-        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
+        animateBackdropBlur(true)
         page.alpha = 0f
         page.translationY = dp(34).toFloat()
         page.scaleX = 1f
@@ -3515,7 +3530,7 @@ window.vxFeedErr=function(){
         }
         sv.addView(col)
         page.addView(head); page.addView(sv, lp(mp, 0, 1f))
-        openOverlay(page, tabsBtn, 0.84f)
+        openOverlay(page)
         // Let the parent panel finish its anchored motion without child animations fighting it.
     }
 
