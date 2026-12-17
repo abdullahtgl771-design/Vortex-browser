@@ -940,7 +940,7 @@ class MainActivity : Activity() {
         val tv = TextView(this)
         tv.text = text
         tv.textSize = 12.5f
-        tv.setTextColor(cText)
+        tv.setTextColor(Color.parseColor("#FFFFFF"))
         tv.gravity = Gravity.CENTER
         tv.setPadding(dp(12), dp(7), dp(12), dp(7))
         tv.background = glass(16, 0x38, 0x18)
@@ -964,11 +964,11 @@ class MainActivity : Activity() {
         )
 
         val back = IconView(this, 0)
-        back.tint = cText
+        back.tint = Color.parseColor("#FFFFFF")
         back.setOnClickListener { exitFullscreen() }
 
         fsTitle = TextView(this)
-        fsTitle.setTextColor(cText)
+        fsTitle.setTextColor(Color.parseColor("#FFFFFF"))
         fsTitle.textSize = 14f
         fsTitle.setSingleLine()
         fsTitle.ellipsize = TextUtils.TruncateAt.END
@@ -981,7 +981,7 @@ class MainActivity : Activity() {
         fsFit = fsChip("Fit") { cycleFit() }
         fsSpeed = fsChip("1.0x") { cycleSpeed() }
         val rot = IconView(this, 26)
-        rot.tint = cText
+        rot.tint = Color.parseColor("#FFFFFF")
         rot.setOnClickListener { cycleRotation() }
 
         fsTop.addView(back, lp(dp(44), dp(44)))
@@ -1008,7 +1008,7 @@ class MainActivity : Activity() {
         hb.setStroke(dp(1), Color.argb(0x40, 255, 255, 255))
         hudBox.background = hb
         hudText = TextView(this)
-        hudText.setTextColor(cText)
+        hudText.setTextColor(Color.parseColor("#FFFFFF"))
         hudText.textSize = 15f
         hudText.gravity = Gravity.CENTER
         hudBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
