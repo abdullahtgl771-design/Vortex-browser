@@ -1382,9 +1382,6 @@ class MainActivity : Activity() {
         toolbarGroup.background = android.graphics.drawable.ColorDrawable(
             if (isHome) Color.TRANSPARENT else Color.BLACK
         )
-        toolbar.background = android.graphics.drawable.ColorDrawable(
-            if (isHome) Color.TRANSPARENT else Color.BLACK
-        )
     }
     private fun setTheme(mode: String) {
         if (mode !in listOf("purple", "light", "oled")) return
