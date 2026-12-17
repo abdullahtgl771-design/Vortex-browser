@@ -339,6 +339,7 @@ class MainActivity : Activity() {
     private var toolboxPopup: PopupWindow? = null
     private var toolboxContent: LinearLayout? = null
     private var overlayAnchor: View? = null
+    private var overlayMotion: AnimatorSet? = null
     private var pendingPerm: PermissionRequest? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCb: GeolocationPermissions.Callback? = null
@@ -1802,6 +1803,7 @@ class MainActivity : Activity() {
     }
 
     private fun runParallelOverlayAnimation(target: View, opening: Boolean, anchored: Boolean, onEnd: (() -> Unit)? = null) {
+        overlayMotion?.cancel()
         target.animate().cancel()
         val small = if (anchored) 0.14f else 0.96f
         val startAlpha = if (anchored) 0.28f else 0f
@@ -1820,8 +1822,12 @@ class MainActivity : Activity() {
         )
         set.duration = duration
         set.interpolator = if (opening) DecelerateInterpolator(1.65f) else AccelerateInterpolator(1.45f)
-        if (onEnd != null) set.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) { onEnd() }
+        overlayMotion = set
+        set.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (overlayMotion === set) overlayMotion = null
+                onEnd?.invoke()
+            }
         })
         set.start()
     }
@@ -1846,8 +1852,7 @@ class MainActivity : Activity() {
     }
 
     private fun closeOverlay() {
-        hideKeyboard()
-        if (overlay.visibility != View.VISIBLE) return
+        if (overlay.visibility != View.VISIBLE) { hideKeyboard(); return }
         val gen = ++overlayGen
         val child = overlay.getChildAt(0)
         if (child == null) { overlay.visibility = View.GONE; return }
@@ -1859,6 +1864,7 @@ class MainActivity : Activity() {
                 overlay.visibility = View.GONE
                 overlay.removeAllViews()
                 overlayAnchor = null
+                hideKeyboard()
                 if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
             }
         }
@@ -2173,7 +2179,8 @@ class MainActivity : Activity() {
             } else false
         }
         openOverlay(page, pill)
-        et.selectAll(); showKeyboard(et)
+        et.selectAll()
+        page.postDelayed({ if (overlay.getChildAt(0) === page) showKeyboard(et) }, 370L)
     }
 
     private fun homeShortcuts(): JSONArray {
