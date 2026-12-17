@@ -2737,7 +2737,7 @@ window.vxFeedErr=function(){
         cm.setAcceptThirdPartyCookies(w, prefBool("third_party_cookies", false))
         w.settings.safeBrowsingEnabled = prefBool("safe_browsing", true)
         w.settings.javaScriptCanOpenWindowsAutomatically = !prefBool("popup_blocker", true)
-        w.settings.setSupportMultipleWindows(!prefBool("popup_blocker", true))
+        w.settings.setSupportMultipleWindows(prefBool("external_links_new_tab", true))
         if (prefBool("fingerprint_protection", false)) {
             w.settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         } else if (!desktop) {
@@ -2968,8 +2968,8 @@ window.vxFeedErr=function(){
     }
 
     private fun showDownloadSettings() {
-        val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs", "Open external links in new tabs")
-        val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check", "external_links_new_tab")
+        val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs")
+        val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check")
         val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], i != 1) }
         AlertDialog.Builder(this).setTitle("Downloads")
             .setMultiChoiceItems(labels, checked) { _, i, value -> prefs.edit().putBoolean(keys[i], value).apply() }
@@ -2989,13 +2989,14 @@ window.vxFeedErr=function(){
     }
 
     private fun showUiSettings() {
-        val labels = arrayOf("Show Home button", "Show New Tab button", "Show Tabs button", "Show Menu button", "Place toolbar at bottom", "Animate tab switching")
-        val keys = arrayOf("toolbar_home", "toolbar_new_tab", "toolbar_tabs", "toolbar_menu", "toolbar_bottom", "tab_animation")
+        val labels = arrayOf("Show Home button", "Show New Tab button", "Show Tabs button", "Show Menu button", "Place toolbar at bottom", "Animate tab switching", "Open external links in new tabs")
+        val keys = arrayOf("toolbar_home", "toolbar_new_tab", "toolbar_tabs", "toolbar_menu", "toolbar_bottom", "tab_animation", "external_links_new_tab")
         val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], true) }
         AlertDialog.Builder(this).setTitle("UI & Navigation")
             .setMultiChoiceItems(labels, checked) { _, i, value ->
                 prefs.edit().putBoolean(keys[i], value).apply()
                 if (i < 4) applyToolbarVisibility()
+                if (i == 6) tabs.forEach { applyPrivacySettings(it) }
                 if (i == 4 && ::toolbarGroup.isInitialized) {
                     val lp = toolbarGroup.layoutParams as FrameLayout.LayoutParams
                     lp.gravity = if (value) Gravity.BOTTOM else Gravity.TOP
