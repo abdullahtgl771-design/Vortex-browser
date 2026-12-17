@@ -1377,7 +1377,6 @@ class MainActivity : Activity() {
         pill.background = glass(22, 0x58, 0x38)
         pillBg = pill.background as GradientDrawable
         toolbarGroup.background = glass(0, 0x58, 0x38)
-        toolbar.background = glass(0, 0x58, 0x38)
         homeBtn.tint = cGray
         plusBtn.tint = cGray
         tabsBtn.tint = cGray
@@ -1962,7 +1961,7 @@ class MainActivity : Activity() {
         val box=LinearLayout(this);box.orientation=LinearLayout.VERTICAL;box.setPadding(dp(18),dp(8),dp(18),0)
         val name=EditText(this);name.hint="Shortcut name";name.setSingleLine();name.setText(old.optString("name"))
         val url=EditText(this);url.hint="Website URL";url.setSingleLine();url.inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI;url.setText(old.optString("url"));box.addView(name);box.addView(url)
-        val dialog=AlertDialog.Builder(this).setTitle(if(index>=0)"Edit shortcut"else"Add shortcut").setView(box).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(if (index >= 0) "Edit shortcut" else "Add shortcut").setView(box).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create()
         dialog.setOnShowListener{dialog.getButton(-1).setOnClickListener{
             val n=name.text.toString().trim();var u=url.text.toString().trim()
             if(n.isEmpty()||u.isEmpty()){toast("Enter name and URL");return@setOnClickListener}
