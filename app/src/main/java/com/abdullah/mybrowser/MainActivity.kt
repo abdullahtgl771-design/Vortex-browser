@@ -328,6 +328,7 @@ class MainActivity : Activity() {
     private var notificationPermissionAsked = false
     private var detectedVideoUrl: String? = null
     private var videoQuickButton: TextView? = null
+    private val mediaQueue = mutableListOf<String>()
     private val mediaControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.getStringExtra(MediaPlaybackService.EXTRA_CONTROL) ?: return
@@ -1314,7 +1315,7 @@ class MainActivity : Activity() {
         fsTop.visibility = View.VISIBLE
         fsTop.alpha = 1f
         scheduleBarHide()
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        requestedOrientation = if (prefBool("video_auto_rotate", true)) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val a = window.attributes
         oldBrightness = a.screenBrightness
@@ -1349,7 +1350,7 @@ class MainActivity : Activity() {
 
     // swipe: right side = brightness, left side = volume. double tap: left/right = seek 10s, center = play/pause
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (fsView != null && videoTouch(ev)) return true
+        if (fsView != null && prefBool("video_gestures", true) && videoTouch(ev)) return true
         return super.dispatchTouchEvent(ev)
     }
 
@@ -2807,8 +2808,8 @@ window.vxFeedErr=function(){
 
 
     private fun showVideoSettings() {
-        val labels = arrayOf("Detect direct video files and show download button", "Background audio", "Video screenshot", "Enable A-B repeat controls", "Audio-only playback mode")
-        val keys = arrayOf("video_download_detect", "background_audio", "video_screenshot", "video_ab_repeat", "video_audio_only")
+        val labels = arrayOf("Detect direct video files and show download button", "Background audio", "Video screenshot", "Enable A-B repeat controls", "Audio-only playback mode", "Auto-rotate fullscreen video", "Video gesture controls")
+        val keys = arrayOf("video_download_detect", "background_audio", "video_screenshot", "video_ab_repeat", "video_audio_only", "video_auto_rotate", "video_gestures")
         val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], true) }
         AlertDialog.Builder(this).setTitle("Video & Media")
             .setMultiChoiceItems(labels, checked) { _, i, value ->
@@ -2847,7 +2848,7 @@ window.vxFeedErr=function(){
 
     private fun showVideoQuickActions() {
         val url = detectedVideoUrl
-        val labels = arrayOf("Download detected video", "Capture video screenshot", "Toggle video loop", "Toggle audio-only mode", "Set A-B repeat")
+        val labels = arrayOf("Download detected video", "Capture video screenshot", "Toggle video loop", "Toggle audio-only mode", "Set A-B repeat", "Volume boost", "Subtitle appearance", "Media queue")
         AlertDialog.Builder(this).setTitle("Video tools").setItems(labels) { _, which ->
             when (which) {
                 0 -> if (!url.isNullOrBlank()) startDownload(url, tabs.getOrNull(cur)?.settings?.userAgentString, null, "video/*") else toast("No direct video URL detected")
@@ -2858,6 +2859,9 @@ window.vxFeedErr=function(){
                     videoJs("var v=document.querySelector('video');if(v){v.style.opacity=v.style.opacity==='0'?'1':'0';v.style.pointerEvents=v.style.opacity==='0'?'none':''}")
                 }
                 4 -> showAbRepeatDialog()
+                5 -> showVolumeBoostDialog()
+                6 -> showSubtitleSettings()
+                7 -> showMediaQueue()
             }
         }.setNegativeButton("Close", null).show()
     }
@@ -2876,6 +2880,35 @@ window.vxFeedErr=function(){
             bitmap.recycle()
             toast("Video screenshot saved")
         } catch (_: Exception) { toast("This video does not allow frame capture") }
+    }
+
+
+    private fun showVolumeBoostDialog() {
+        val options = arrayOf("Normal volume", "1.5× boost", "2× boost")
+        AlertDialog.Builder(this).setTitle("Video volume boost")
+            .setItems(options) { _, which ->
+                val gain = floatArrayOf(1f, 1.5f, 2f)[which]
+                videoJs("try{var v=document.querySelector('video');if(v){if(!v.__aetherGain){var c=new (window.AudioContext||window.webkitAudioContext)();var src=c.createMediaElementSource(v);var g=c.createGain();src.connect(g);g.connect(c.destination);v.__aetherGain=g;v.__aetherAudioContext=c;}v.__aetherGain.gain.value=" + gain + ";v.__aetherAudioContext.resume();}}catch(e){}")
+                if (which > 0) toast("Volume boost may be blocked by protected players")
+            }.show()
+    }
+
+    private fun showSubtitleSettings() {
+        val options = arrayOf("Small subtitles", "Medium subtitles", "Large subtitles", "High contrast subtitles")
+        AlertDialog.Builder(this).setTitle("Subtitle appearance")
+            .setItems(options) { _, which ->
+                val size = arrayOf("16px", "22px", "30px", "24px")[which]
+                val bg = if (which == 3) "rgba(0,0,0,.92)" else "rgba(0,0,0,.68)"
+                videoJs("var id='aether-cue-style';var s=document.getElementById(id)||document.createElement('style');s.id=id;s.textContent='video::cue{font-size:" + size + ";background-color:" + bg + ";color:#fff;text-shadow:none}';document.head.appendChild(s)")
+            }.show()
+    }
+
+    private fun showMediaQueue() {
+        if (mediaQueue.isEmpty()) { toast("No direct video links found on this page"); return }
+        val labels = mediaQueue.map { Uri.parse(it).lastPathSegment ?: it }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Media queue")
+            .setItems(labels) { _, which -> newTab(mediaQueue.getOrNull(which) ?: return@setItems) }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun showAbRepeatDialog() {
@@ -3204,6 +3237,7 @@ window.vxFeedErr=function(){
         w.addJavascriptInterface(object {
             @JavascriptInterface fun onVideoFound(url: String?) { runOnUiThread { if (w === tabs.getOrNull(cur)) { detectedVideoUrl = url; refreshVideoQuickButton() } } }
             @JavascriptInterface fun saveFrame(data: String?) { runOnUiThread { saveVideoFrame(data) } }
+            @JavascriptInterface fun onQueueFound(json: String?) { runOnUiThread { try { mediaQueue.clear(); val a = JSONArray(json ?: "[]"); for (i in 0 until a.length()) mediaQueue.add(a.getString(i)) } catch (_: Exception) {} } }
         }, "AetherVideo")
 
         w.webChromeClient = object : WebChromeClient() {
