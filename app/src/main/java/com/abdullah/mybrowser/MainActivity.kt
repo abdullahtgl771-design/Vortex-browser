@@ -385,14 +385,14 @@ class MainActivity : Activity() {
         saveSession()
         if (!backgroundAudioEnabled) {
             tabs.forEach { it.onPause() }
-            WebView.pauseTimers()
+            tabs.firstOrNull()?.pauseTimers()
         }
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        WebView.resumeTimers()
+        tabs.firstOrNull()?.resumeTimers()
         tabs.forEach { it.onResume() }
     }
 
