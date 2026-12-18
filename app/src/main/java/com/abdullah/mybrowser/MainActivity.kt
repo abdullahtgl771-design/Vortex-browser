@@ -11,20 +11,21 @@ import android.provider.Settings
 import android.text.format.Formatter
 import android.util.Base64
 import android.view.WindowManager
+import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.PictureInPictureParams
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
-import android.util.Rational
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -56,6 +57,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
@@ -238,6 +240,35 @@ class PullLayout(ctx: Context) : FrameLayout(ctx) {
     }
 }
 
+
+class ScheduledDownloadReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val url = intent.getStringExtra("url") ?: return
+        try {
+            var name = URLUtil.guessFileName(url, null, "video/*")
+            val folder = intent.getStringExtra("folder") ?: "Aether"
+            val request = DownloadManager.Request(Uri.parse(url))
+            request.setTitle(name)
+            request.setDescription("Scheduled by Aether Browser")
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            intent.getStringExtra("ua")?.let { request.addRequestHeader("User-Agent", it) }
+            CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, folder + "/" + name)
+            val id = (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            val prefs = context.getSharedPreferences("vortex", Context.MODE_PRIVATE)
+            val history = try { JSONArray(prefs.getString("dl_hist", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+            val item = JSONObject()
+            item.put("n", name)
+            item.put("u", url)
+            item.put("p", Environment.getExternalStorageDirectory().path + "/Download/" + folder + "/" + name)
+            item.put("ms", System.currentTimeMillis())
+            item.put("id", id)
+            history.put(item)
+            prefs.edit().putString("dl_hist", history.toString()).apply()
+        } catch (_: Exception) { }
+    }
+}
+
 class MainActivity : Activity() {
 
     private val tabs = mutableListOf<WebView>()
@@ -297,8 +328,8 @@ class MainActivity : Activity() {
     private var barRunnable: Runnable? = null
     private val speeds = floatArrayOf(0.5f, 1f, 1.25f, 1.5f, 2f)
     private val fits = arrayOf("Fit", "Fill", "Stretch")
-    private val dlFolder = "Aether"
-    private val dlPath = "/storage/emulated/0/Download/Aether"
+    private val dlFolder: String get() = prefs.getString("download_folder", "Aether") ?: "Aether"
+    private val dlPath: String get() = "/storage/emulated/0/Download/" + dlFolder
     private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     @Volatile private var suggestToken = 0
@@ -307,6 +338,13 @@ class MainActivity : Activity() {
     private var overlayGen = 0
     private var toolboxPopup: PopupWindow? = null
     private var toolboxContent: LinearLayout? = null
+    private var toolboxBackdrop: View? = null
+    private var overlayAnchor: View? = null
+    private var overlayMotion: AnimatorSet? = null
+    private var overlayStartScale = 0.14f
+    private var backdropBlurMotion: android.animation.ValueAnimator? = null
+    private var backdropBlurRadius = 0f
+    private var overlayCloseDown = false
     private var pendingPerm: PermissionRequest? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCb: GeolocationPermissions.Callback? = null
@@ -319,12 +357,24 @@ class MainActivity : Activity() {
     private var desktop = false
     private var engineIdx = 0
     private var backgroundAudioEnabled = true
+    @Volatile private var mediaPlaying = false
+    private var mediaReceiverRegistered = false
+    private var detectedVideoUrl: String? = null
+    private var videoQuickButton: TextView? = null
+    private val mediaQueue = mutableListOf<String>()
+    private val mediaControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.getStringExtra(MediaPlaybackService.EXTRA_CONTROL) ?: return
+            val js = if (action == "play") "document.querySelectorAll('video,audio').forEach(m=>{if(m.paused)m.play().catch(()=>{})})" else "document.querySelectorAll('video,audio').forEach(m=>m.pause())"
+            tabs.getOrNull(cur)?.evaluateJavascript(js, null)
+        }
+    }
     private var feedIdx = 0
     private val showGreeting = true
 
     private val feedbackUrl = "https://www.facebook.com/share/1CSSRcHBTv/"
     private val homeUrl = "https://aether.local/"
-    private val dohUrl = "https://dns.adguard-dns.com/dns-query"
+    private val dohUrl: String get() = when (prefs.getString("secure_dns_provider", "adguard")) { "cloudflare" -> "https://cloudflare-dns.com/dns-query"; "google" -> "https://dns.google/dns-query"; else -> "https://dns.adguard-dns.com/dns-query" }
 
     private val engines = listOf(
         Pair("Google", "https://www.google.com/search?q="),
@@ -367,6 +417,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("vortex", MODE_PRIVATE)
+        ensureFeatureDefaults()
         themeMode = prefs.getString("theme", "purple") ?: "purple"
         if (themeMode !in listOf("purple", "light", "oled")) themeMode = "purple"
         engineIdx = prefs.getInt("engine", 0).coerceIn(0, engines.size - 1)
@@ -377,6 +428,8 @@ class MainActivity : Activity() {
         loadDownloads()
         applyNativeTheme()
         buildUi()
+        requestNotificationPermissionOnLaunch()
+        registerMediaReceiver()
         val launchUrl = intent?.data?.toString()
         if (!launchUrl.isNullOrBlank()) newTab(launchUrl) else restoreSession()
     }
@@ -396,17 +449,45 @@ class MainActivity : Activity() {
         tabs.forEach { it.onResume() }
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && fsView != null) {
-            try {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
-            } catch (_: Exception) { }
+    private fun requestNotificationPermissionOnLaunch() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
+                }
+            }
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun registerMediaReceiver() {
+        if (mediaReceiverRegistered) return
+        val filter = IntentFilter(MediaPlaybackService.ACTION_MEDIA_CONTROL)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(mediaControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(mediaControlReceiver, filter)
+        mediaReceiverRegistered = true
+    }
+
+    private fun onWebMediaState(playing: Boolean, title: String?, hasVideo: Boolean) {
+        mediaPlaying = playing
+        if (playing) {
+            val intent = Intent(this, MediaPlaybackService::class.java).apply {
+                action = MediaPlaybackService.ACTION_START
+                putExtra(MediaPlaybackService.EXTRA_TITLE, title?.take(180)?.ifBlank { "Media playing" } ?: "Media playing")
+                putExtra(MediaPlaybackService.EXTRA_PLAYING, true)
+            }
+            try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent) } catch (_: Exception) { }
+        } else if (mediaReceiverRegistered) {
+            val intent = Intent(this, MediaPlaybackService::class.java).apply {
+                action = MediaPlaybackService.ACTION_UPDATE
+                putExtra(MediaPlaybackService.EXTRA_TITLE, title?.take(180)?.ifBlank { "Media paused" } ?: "Media paused")
+                putExtra(MediaPlaybackService.EXTRA_PLAYING, false)
+            }
+            try { startService(intent) } catch (_: Exception) { }
+        }
+     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
@@ -414,7 +495,7 @@ class MainActivity : Activity() {
             exitFullscreen()
             return
         }
-        if (toolboxPopup?.isShowing == true) { dismissToolbox(); return }
+        if (toolboxPopup?.isShowing == true) { dismissToolbox(true); return }
         if (overlay.visibility == View.VISIBLE) {
             closeOverlay()
             return
@@ -588,21 +669,48 @@ class MainActivity : Activity() {
         prefs.edit().putString("dl_hist", a.toString()).apply()
     }
 
+    private fun resolveDownloadFileName(url: String, contentDisposition: String?, mime: String?): String {
+        var name = URLUtil.guessFileName(url, contentDisposition, mime)
+        if (!name.endsWith(".bin", true)) return name
+
+        val base = name.substringBeforeLast(".", name).ifBlank { "download" }
+        val urlName = Uri.parse(url).lastPathSegment.orEmpty()
+        var extension = urlName.substringAfterLast(".", "").takeIf {
+            it.isNotBlank() && it.length <= 8 && it.matches(Regex("[A-Za-z0-9]+")) && !it.equals("bin", true)
+        }
+
+        val cleanMime = mime?.substringBefore(";")?.trim()?.lowercase(Locale.ROOT)
+        if (extension.isNullOrBlank() && !cleanMime.isNullOrBlank()) {
+            extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(cleanMime)
+            if (extension.isNullOrBlank()) {
+                extension = when {
+                    cleanMime == "video/*" -> "mp4"
+                    cleanMime == "audio/*" -> "mp3"
+                    cleanMime == "image/*" -> "jpg"
+                    else -> null
+                }
+            }
+        }
+        return if (!extension.isNullOrBlank()) "$base.$extension" else base
+    }
+
     private fun startDownload(dlUrl: String, ua: String?, cd: String?, mime: String?) {
-        var fileName = URLUtil.guessFileName(dlUrl, cd, mime)
-        if (fileName.endsWith(".bin") && mime != null) {
-            if (mime.contains("video/mp4")) fileName = fileName.replace(".bin", ".mp4")
-            else if (mime.contains("audio/mpeg")) fileName = fileName.replace(".bin", ".mp3")
-            else if (mime.contains("image/")) fileName = fileName.replace(".bin", ".jpg")
+        if (prefBool("download_duplicate_check", true) && downloadHist.any { it.url == dlUrl }) { toast("This URL is already in your download list"); return }
+        var fileName = resolveDownloadFileName(dlUrl, cd, mime)
+        if (prefBool("download_auto_rename", true)) {
+            val base = fileName.substringBeforeLast(".", fileName)
+            val ext = fileName.substringAfterLast(".", "").takeIf { fileName.contains(".") }.orEmpty()
+            var n = 1
+            while (downloadHist.any { it.name.equals(fileName, true) }) fileName = base + " (" + n++ + ")" + if (ext.isNotEmpty()) ".$ext" else ""
         }
         try {
             val req = DownloadManager.Request(Uri.parse(dlUrl))
-            if (mime != null) req.setMimeType(mime)
+            if (mime != null && !mime.contains("*")) req.setMimeType(mime)
             if (ua != null) req.addRequestHeader("User-Agent", ua)
             val cookie = CookieManager.getInstance().getCookie(dlUrl)
             if (cookie != null) req.addRequestHeader("Cookie", cookie)
             req.setTitle(fileName)
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            req.setNotificationVisibility(if (prefBool("download_notifications", true)) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED else DownloadManager.Request.VISIBILITY_VISIBLE)
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, dlFolder + "/" + fileName)
             val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             val id = dm.enqueue(req)
@@ -846,6 +954,14 @@ class MainActivity : Activity() {
         sbl.topMargin = dp(8)
         storage.addView(barBg, sbl)
 
+        var searchQuery = ""
+        val searchBox = EditText(this)
+        searchBox.hint = "Search downloads"
+        searchBox.setSingleLine(true)
+        searchBox.setTextColor(cText)
+        searchBox.setHintTextColor(cGray)
+        searchBox.background = glass(16, 0x28, 0x14)
+        searchBox.setPadding(dp(14), dp(8), dp(14), dp(8))
         val chipViews = ArrayList<TextView>()
         val chipsRow = LinearLayout(this)
         chipsRow.orientation = LinearLayout.HORIZONTAL
@@ -871,7 +987,7 @@ class MainActivity : Activity() {
             list.removeAllViews()
             rows.clear()
             for ((i, c) in chipViews.withIndex()) styleTab(c, i == fcat)
-            val items = downloadHist.filter { fcat == 0 || dlCat(it.name) == fcat }
+            val items = downloadHist.filter { (fcat == 0 || dlCat(it.name) == fcat) && (searchQuery.isEmpty() || it.name.contains(searchQuery, true)) }
             if (items.isEmpty()) {
                 val tv = TextView(this)
                 tv.text = "No downloads yet"
@@ -888,6 +1004,11 @@ class MainActivity : Activity() {
             }
         }
 
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { searchQuery = s?.toString()?.trim().orEmpty(); refresh() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         for ((i, c) in chipViews.withIndex()) {
             c.setOnClickListener {
                 fcat = i
@@ -910,6 +1031,7 @@ class MainActivity : Activity() {
 
         page.addView(head)
         page.addView(storage)
+        page.addView(searchBox, lp(mp, dp(44)))
         page.addView(chipsRow)
         page.addView(sv, lp(mp, 0, 1f))
         openOverlay(page)
@@ -953,12 +1075,13 @@ class MainActivity : Activity() {
         if (!toolbarShown) return
         toolbarShown = false
         val l = pull.layoutParams as FrameLayout.LayoutParams
-        l.topMargin = tbH
-        l.bottomMargin = -tbH
+        val bottom = prefBool("toolbar_bottom", false)
+        if (bottom) { l.bottomMargin = tbH; l.topMargin = -tbH } else { l.topMargin = tbH; l.bottomMargin = -tbH }
         pull.layoutParams = l
-        toolbarGroup.animate().translationY(-tbH.toFloat()).setDuration(220)
+        val shift = if (bottom) tbH.toFloat() else -tbH.toFloat()
+        toolbarGroup.animate().translationY(shift).setDuration(220)
             .setInterpolator(DecelerateInterpolator(1.4f)).start()
-        pull.animate().translationY(-tbH.toFloat()).setDuration(220)
+        pull.animate().translationY(shift).setDuration(220)
             .setInterpolator(DecelerateInterpolator(1.4f)).withEndAction {
                 if (!toolbarShown) {
                     val l2 = pull.layoutParams as FrameLayout.LayoutParams
@@ -974,10 +1097,11 @@ class MainActivity : Activity() {
         if (toolbarShown) return
         toolbarShown = true
         val l = pull.layoutParams as FrameLayout.LayoutParams
-        l.topMargin = tbH
-        l.bottomMargin = -tbH
+        val bottom = prefBool("toolbar_bottom", false)
+        if (bottom) { l.bottomMargin = tbH; l.topMargin = -tbH } else { l.topMargin = tbH; l.bottomMargin = -tbH }
         pull.layoutParams = l
-        pull.translationY = -tbH.toFloat()
+        val shift = if (bottom) tbH.toFloat() else -tbH.toFloat()
+        pull.translationY = shift
         pull.animate().translationY(0f).setDuration(220)
             .setInterpolator(DecelerateInterpolator(1.4f)).withEndAction {
                 if (toolbarShown) {
@@ -1224,7 +1348,7 @@ class MainActivity : Activity() {
         fsTop.visibility = View.VISIBLE
         fsTop.alpha = 1f
         scheduleBarHide()
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        requestedOrientation = if (prefBool("video_auto_rotate", true)) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val a = window.attributes
         oldBrightness = a.screenBrightness
@@ -1259,7 +1383,7 @@ class MainActivity : Activity() {
 
     // swipe: right side = brightness, left side = volume. double tap: left/right = seek 10s, center = play/pause
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (fsView != null && videoTouch(ev)) return true
+        if (fsView != null && prefBool("video_gestures", true) && videoTouch(ev)) return true
         return super.dispatchTouchEvent(ev)
     }
 
@@ -1624,13 +1748,15 @@ class MainActivity : Activity() {
         toolbarGroup.orientation = LinearLayout.VERTICAL
         toolbarGroup.addView(toolbar, lp(mp, dp(56)))
         toolbarGroup.addView(line, lp(mp, dp(1)))
+        applyToolbarVisibility()
         refreshToolbarBackground(true)
 
         pull.addView(progress, FrameLayout.LayoutParams(mp, dp(2)))
         val pullLp = FrameLayout.LayoutParams(mp, mp)
         pullLp.topMargin = 0
         main.addView(pull, pullLp)
-        main.addView(toolbarGroup, FrameLayout.LayoutParams(mp, tbH))
+        val toolbarParams = FrameLayout.LayoutParams(mp, tbH, if (prefBool("toolbar_bottom", false)) Gravity.BOTTOM else Gravity.TOP)
+        main.addView(toolbarGroup, toolbarParams)
 
         overlay = FrameLayout(this)
         overlay.visibility = View.GONE
@@ -1669,34 +1795,121 @@ class MainActivity : Activity() {
                 .setDuration(280).setInterpolator(DecelerateInterpolator(1.7f)).start()
         }
     }
-    private fun openOverlay(v: View) {
+    private fun overlayPivotFor(anchor: View?, target: View): Pair<Float, Float> {
+        if (anchor == null || target.width == 0 || target.height == 0) return Pair(target.width / 2f, target.height / 2f)
+        val anchorPos = IntArray(2); val targetPos = IntArray(2)
+        // Use one coordinate space: overlay children share the activity window; PopupWindow
+        // content lives in a separate window, so its anchor and panel must use screen coordinates.
+        if (anchor.windowToken === target.windowToken) {
+            anchor.getLocationInWindow(anchorPos); target.getLocationInWindow(targetPos)
+        } else {
+            anchor.getLocationOnScreen(anchorPos); target.getLocationOnScreen(targetPos)
+        }
+        return Pair(
+            (anchorPos[0] + anchor.width / 2f - targetPos[0]).coerceIn(0f, target.width.toFloat()),
+            (anchorPos[1] + anchor.height / 2f - targetPos[1]).coerceIn(0f, target.height.toFloat())
+        )
+    }
+
+    private fun runParallelOverlayAnimation(target: View, opening: Boolean, anchored: Boolean, startScale: Float? = null, onEnd: (() -> Unit)? = null) {
+        overlayMotion?.cancel()
+        target.animate().cancel()
+        val small = startScale ?: if (anchored) 0.14f else 0.96f
+        val startAlpha = if (anchored) 0.28f else 0f
+        val duration = if (opening) { if (anchored) 360L else 250L } else { if (anchored) 260L else 170L }
+        val scale = if (opening) 1f else small
+        val alpha = if (opening) 1f else 0f
+        val tx = if (opening) 0f else if (anchored) dp(2).toFloat() else 0f
+        val ty = if (opening) 0f else if (anchored) dp(2).toFloat() else dp(8).toFloat()
+        val set = AnimatorSet()
+        set.playTogether(
+            ObjectAnimator.ofFloat(target, View.SCALE_X, target.scaleX, scale),
+            ObjectAnimator.ofFloat(target, View.SCALE_Y, target.scaleY, scale),
+            ObjectAnimator.ofFloat(target, View.ALPHA, target.alpha, alpha),
+            ObjectAnimator.ofFloat(target, View.TRANSLATION_X, target.translationX, tx),
+            ObjectAnimator.ofFloat(target, View.TRANSLATION_Y, target.translationY, ty)
+        )
+        set.duration = duration
+        set.interpolator = if (opening) DecelerateInterpolator(1.65f) else AccelerateInterpolator(1.45f)
+        overlayMotion = set
+        set.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (overlayMotion === set) overlayMotion = null
+                onEnd?.invoke()
+            }
+        })
+        set.start()
+    }
+
+    private fun animateBackdropBlur(opening: Boolean) {
+        if (Build.VERSION.SDK_INT < 31) return
+        backdropBlurMotion?.cancel()
+        val from = backdropBlurRadius
+        val to = if (opening) 16f else 0f
+        val animator = android.animation.ValueAnimator.ofFloat(from, to)
+        animator.duration = if (opening) 340L else 220L
+        animator.interpolator = DecelerateInterpolator(1.5f)
+        animator.addUpdateListener {
+            val radius = it.animatedValue as Float
+            backdropBlurRadius = radius
+            mainFrame?.setRenderEffect(
+                if (radius > 0.15f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP) else null
+            )
+        }
+        backdropBlurMotion = animator
+        animator.start()
+    }
+
+    private fun openOverlay(v: View, anchor: View? = null, startScale: Float = if (anchor != null) 0.14f else 0.96f) {
+        overlayCloseDown = false
         overlayGen++
+        overlayAnchor = anchor
+        overlayStartScale = startScale
         overlay.removeAllViews()
         overlay.addView(v, FrameLayout.LayoutParams(mp, mp))
         overlay.visibility = View.VISIBLE
-        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
-        v.alpha = 0f
-        v.pivotX = resources.displayMetrics.widthPixels.toFloat()
-        v.pivotY = 0f
-        v.translationY = dp(10).toFloat()
-        v.scaleX = 0.96f
-        v.scaleY = 0.96f
-        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        animateBackdropBlur(true)
+        v.post {
+            val pivot = overlayPivotFor(anchor, v)
+            v.pivotX = pivot.first; v.pivotY = pivot.second
+            v.scaleX = startScale
+            v.scaleY = startScale
+            v.alpha = if (anchor != null) 0.22f else 0f
+            v.translationX = 0f
+            v.translationY = if (anchor != null) dp(7).toFloat() else dp(10).toFloat()
+            runParallelOverlayAnimation(v, true, anchor != null, startScale)
+        }
     }
 
     private fun closeOverlay() {
-        hideKeyboard()
-        if (overlay.visibility != View.VISIBLE) return
+        if (overlay.visibility != View.VISIBLE) { hideKeyboard(); return }
         val gen = ++overlayGen
         val child = overlay.getChildAt(0)
         if (child == null) { overlay.visibility = View.GONE; return }
-        child.animate().alpha(0f).translationY(dp(14).toFloat()).scaleX(0.98f).scaleY(0.98f).setDuration(160).withEndAction {
+        val anchor = overlayAnchor
+        val pivot = overlayPivotFor(anchor, child)
+        child.pivotX = pivot.first; child.pivotY = pivot.second
+        animateBackdropBlur(false)
+        val finishClose = {
             if (gen == overlayGen) {
                 overlay.visibility = View.GONE
                 overlay.removeAllViews()
+                overlayAnchor = null
+                overlayCloseDown = false
+                hideKeyboard()
                 if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+                backdropBlurRadius = 0f
             }
-        }.start()
+        }
+        if (overlayCloseDown) {
+            overlayMotion?.cancel()
+            child.animate().cancel()
+            child.animate().alpha(0f).translationY(dp(34).toFloat())
+                .setDuration(240L).setInterpolator(AccelerateInterpolator(1.15f))
+                .withEndAction { finishClose() }.start()
+        } else {
+            runParallelOverlayAnimation(child, false, anchor != null, overlayStartScale) { finishClose() }
+        }
     }
 
     private fun looksLikeUrl(t: String): Boolean =
@@ -2007,8 +2220,26 @@ class MainActivity : Activity() {
                 val q = et.text.toString(); closeOverlay(); submitQuery(q); true
             } else false
         }
-        openOverlay(page)
-        et.selectAll(); showKeyboard(et)
+        // Search gets its own upward entrance: lift the page first, then reveal the input.
+        overlayCloseDown = true
+        overlayGen++
+        overlayAnchor = null
+        overlay.removeAllViews()
+        overlay.addView(page, FrameLayout.LayoutParams(mp, mp))
+        overlay.visibility = View.VISIBLE
+        animateBackdropBlur(true)
+        page.alpha = 0f
+        page.translationY = dp(34).toFloat()
+        page.scaleX = 1f
+        page.scaleY = 1f
+        box.alpha = 0f
+        box.translationY = dp(12).toFloat()
+        page.animate().alpha(1f).translationY(0f).setDuration(280L)
+            .setInterpolator(DecelerateInterpolator(1.5f)).start()
+        box.animate().alpha(1f).translationY(0f).setStartDelay(110L).setDuration(240L)
+            .setInterpolator(DecelerateInterpolator(1.5f)).start()
+        et.selectAll()
+        page.postDelayed({ if (overlay.getChildAt(0) === page) showKeyboard(et) }, 390L)
     }
 
     private fun homeShortcuts(): JSONArray {
@@ -2146,6 +2377,11 @@ body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
 .sc:nth-child(6) i{background:#080808;border-color:#303030}
 .sc:nth-child(5) svg text{fill:#202124}
 .card{margin-top:30px;width:100%;max-width:520px;border-radius:26px;padding:6px 16px 12px}
+#discoverCard.glass{position:relative;isolation:isolate;overflow:hidden;background:rgba(255,255,255,.105);border:1px solid rgba(255,255,255,.19);backdrop-filter:blur(30px) saturate(1.35);-webkit-backdrop-filter:blur(30px) saturate(1.35);box-shadow:0 10px 30px rgba(0,0,0,.16)}
+body[data-theme="light"] #discoverCard.glass{background:rgba(255,255,255,.68);border-color:rgba(40,32,65,.16);box-shadow:0 10px 28px rgba(45,35,75,.10);backdrop-filter:blur(30px) saturate(1.25);-webkit-backdrop-filter:blur(30px) saturate(1.25)}
+body[data-theme="oled"] #discoverCard.glass{background:rgba(22,22,27,.78);border-color:rgba(255,255,255,.14);backdrop-filter:blur(30px) saturate(1.2);-webkit-backdrop-filter:blur(30px) saturate(1.2)}
+#discoverCard .it{background:rgba(255,255,255,.025)}
+body[data-theme="light"] #discoverCard .it{background:rgba(255,255,255,.18)}
 .ch{display:flex;align-items:center;gap:12px;padding:12px 0}
 .ch b{flex:1;font-weight:500;font-size:19px}
 .ib{display:flex;flex:0 0 40px;align-items:center;justify-content:center;width:40px;height:40px;padding:0;margin:0;color:var(--muted);text-decoration:none;box-sizing:border-box}
@@ -2531,51 +2767,166 @@ window.vxFeedErr=function(){
     }
 
 
+    private fun loadEngineLogo(target: ImageView, domain: String) {
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL("https://www.google.com/s2/favicons?domain=" + domain + "&sz=128")
+                    .openConnection() as HttpURLConnection
+                connection.connectTimeout = 4000
+                connection.readTimeout = 4000
+                connection.instanceFollowRedirects = true
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                if (bitmap != null) runOnUiThread { target.setImageBitmap(bitmap) }
+            } catch (_: Exception) {
+                // Keep the built-in search icon as an offline fallback.
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }
+
     private fun showSearchEngineSettings() {
-        val labels = arrayOf("🌐  Google", "🦆  DuckDuckGo", "🅱  Bing")
-        AlertDialog.Builder(this)
-            .setTitle("Search Engine")
-            .setSingleChoiceItems(labels, engineIdx) { dialog, which ->
-                engineIdx = which
+        val dialogBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        val hint = TextView(this).apply {
+            text = "Choose the provider used when you search from the address bar and homepage."
+            textSize = 12.5f
+            setTextColor(cGray)
+            setPadding(dp(2), 0, dp(2), dp(12))
+        }
+        dialogBody.addView(hint)
+        val dialog = AlertDialog.Builder(this).setTitle("Search Engine").setView(dialogBody)
+            .setNegativeButton("Close", null).create()
+        val names = arrayOf("Google", "DuckDuckGo", "Bing")
+        val descriptions = arrayOf("Fast, familiar web search", "Privacy-focused search", "Microsoft web search")
+        for (i in names.indices) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = glass(18, 0x32, 0x18)
+            }
+            val logo = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setImageResource(android.R.drawable.ic_menu_search)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (themeMode == "light") Color.parseColor("#F0EEF6") else Color.parseColor("#292536"))
+                }
+            }
+            loadEngineLogo(logo, arrayOf("google.com", "duckduckgo.com", "bing.com")[i])
+            row.addView(logo, lp(dp(46), dp(46)))
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+            texts.addView(TextView(this).apply { text = names[i]; textSize = 15f; setTextColor(cText); typeface = Typeface.DEFAULT_BOLD })
+            texts.addView(TextView(this).apply { text = descriptions[i]; textSize = 11.5f; setTextColor(cGray) })
+            row.addView(texts, lp(0, wc, 1f))
+            val chosen = TextView(this).apply {
+                text = if (engineIdx == i) "✓" else ""
+                textSize = 20f
+                setTextColor(cAccent)
+                gravity = Gravity.CENTER
+            }
+            row.addView(chosen, lp(dp(28), dp(40)))
+            val params = lp(mp, wc).apply { setMargins(0, dp(5), 0, dp(5)) }
+            dialogBody.addView(row, params)
+            pressAnim(row)
+            row.setOnClickListener {
+                engineIdx = i
                 prefs.edit().putInt("engine", engineIdx).apply()
                 dialog.dismiss()
                 toast("Search engine: " + engines[engineIdx].first)
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+        dialog.show()
     }
 
     private fun showSearchWidgetSettings() {
-        val styles = arrayOf("Glass", "Solid", "Minimal")
         val selected = when (prefs.getString("search_widget_style", "glass")) {
             "solid" -> 1
             "minimal" -> 2
             else -> 0
         }
-        AlertDialog.Builder(this)
-            .setTitle("Search Bar Appearance")
-            .setSingleChoiceItems(styles, selected) { dialog, which ->
-                val value = arrayOf("glass", "solid", "minimal")[which]
-                prefs.edit().putString("search_widget_style", value).apply()
+        val values = arrayOf("glass", "solid", "minimal")
+        val names = arrayOf("Glass", "Solid", "Minimal")
+        val descriptions = arrayOf("Soft blur with a translucent surface", "Clear filled surface with stronger contrast", "Clean and lightweight")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(6), dp(18), dp(8))
+        }
+        root.addView(TextView(this).apply {
+            text = "Match your Aether homepage with a search bar style."
+            textSize = 12.5f
+            setTextColor(cGray)
+            setPadding(dp(2), 0, dp(2), dp(12))
+        })
+        val preview = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(12), dp(12))
+        }
+        val previewBg = glass(18, 0x45, 0x25)
+        preview.background = previewBg
+        val previewText = TextView(this).apply {
+            text = "Search the web..."
+            textSize = 14f
+            setTextColor(cGray)
+        }
+        preview.addView(previewText, lp(0, dp(34), 1f))
+        preview.addView(TextView(this).apply { text = "🎙"; textSize = 18f; gravity = Gravity.CENTER }, lp(dp(34), dp(34)))
+        preview.addView(TextView(this).apply { text = "⌕"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(cAccent) }, lp(dp(34), dp(34)))
+        root.addView(preview, lp(mp, wc))
+        val dialog = AlertDialog.Builder(this).setTitle("Search Bar Widget").setView(root)
+            .setNegativeButton("Close", null).create()
+        for (i in names.indices) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = glass(16, 0x30, 0x16)
+            }
+            val radio = TextView(this).apply {
+                text = if (selected == i) "●" else "○"
+                textSize = 19f
+                setTextColor(cAccent)
+                gravity = Gravity.CENTER
+            }
+            row.addView(radio, lp(dp(30), dp(34)))
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, 0, 0) }
+            labels.addView(TextView(this).apply { text = names[i]; textSize = 14f; setTextColor(cText); typeface = Typeface.DEFAULT_BOLD })
+            labels.addView(TextView(this).apply { text = descriptions[i]; textSize = 11f; setTextColor(cGray) })
+            row.addView(labels, lp(0, wc, 1f))
+            val p = lp(mp, wc).apply { setMargins(0, dp(5), 0, dp(5)) }
+            root.addView(row, p)
+            pressAnim(row)
+            row.setOnClickListener {
+                prefs.edit().putString("search_widget_style", values[i]).apply()
                 refreshHomeIfVisible()
                 dialog.dismiss()
             }
-            .setNeutralButton("Button visibility") { _, _ -> showSearchWidgetButtons() }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+        val voice = Switch(this).apply {
+            text = "Voice search button"
+            setTextColor(cText)
+            isChecked = prefs.getBoolean("search_widget_voice", true)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("search_widget_voice", checked).apply(); refreshHomeIfVisible() }
+        }
+        val lens = Switch(this).apply {
+            text = "Google Lens button"
+            setTextColor(cText)
+            isChecked = prefs.getBoolean("search_widget_lens", true)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("search_widget_lens", checked).apply(); refreshHomeIfVisible() }
+        }
+        root.addView(voice)
+        root.addView(lens)
+        dialog.show()
     }
 
     private fun showSearchWidgetButtons() {
-        val labels = arrayOf("Voice search button", "Google Lens button")
-        val checked = booleanArrayOf(prefs.getBoolean("search_widget_voice", true), prefs.getBoolean("search_widget_lens", true))
-        AlertDialog.Builder(this)
-            .setTitle("Search Bar Buttons")
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                prefs.edit().putBoolean(if (which == 0) "search_widget_voice" else "search_widget_lens", isChecked).apply()
-                refreshHomeIfVisible()
-            }
-            .setPositiveButton("Done", null)
-            .show()
+        showSearchWidgetSettings()
     }
 
     private fun toggleBackgroundAudio() {
@@ -2608,12 +2959,386 @@ window.vxFeedErr=function(){
 
 
     private fun showHelp() {
-        AlertDialog.Builder(this)
-            .setTitle("Help & Feedback")
-            .setMessage("Facing a problem or have a suggestion? Message me directly on Facebook and I will help.")
-            .setPositiveButton("Message me") { _, _ -> newTab(feedbackUrl) }
-            .setNegativeButton("Close", null)
-            .show()
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bgGradient()
+            setPadding(dp(20), dp(26), dp(20), dp(24))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val back = IconView(this, 0).apply { tint = cGray; setOnClickListener { closeOverlay() } }
+        header.addView(back, lp(dp(42), dp(44)))
+        header.addView(TextView(this).apply {
+            text = "Help & Feedback"
+            textSize = 20f
+            setTextColor(cText)
+            typeface = Typeface.DEFAULT_BOLD
+        }, lp(0, wc, 1f))
+        val close = IconView(this, 7).apply { tint = cGray; setOnClickListener { closeOverlay() } }
+        header.addView(close, lp(dp(40), dp(44)))
+        page.addView(header)
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(28), dp(20), dp(26))
+            background = glass(24, 0x42, 0x20)
+        }
+        val mark = TextView(this).apply {
+            text = "?"
+            textSize = 34f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(cAccent) }
+        }
+        hero.addView(mark, lp(dp(66), dp(66)))
+        hero.addView(TextView(this).apply {
+            text = "How can we help?"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cText)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(6))
+        })
+        hero.addView(TextView(this).apply {
+            text = "Found a bug, need help, or have an idea to improve Aether? Send us a message."
+            textSize = 13f
+            setTextColor(cGray)
+            gravity = Gravity.CENTER
+        })
+        val heroParams = lp(mp, wc).apply { setMargins(0, dp(22), 0, dp(18)) }
+        page.addView(hero, heroParams)
+        page.addView(tile(Tool(25, "Report a bug", "Tell us what went wrong") { closeOverlay(); newTab(feedbackUrl) }))
+        page.addView(tile(Tool(16, "Share feedback", "Suggest a feature or improvement") { closeOverlay(); newTab(feedbackUrl) }))
+        page.addView(tile(Tool(6, "Contact developer", "Open the Aether support page") { closeOverlay(); newTab(feedbackUrl) }))
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(page) }
+        openOverlay(scroll)
+    }
+
+
+    private fun ensureFeatureDefaults() {
+        val defaults = listOf(
+            "tracker_blocking" to true,
+            "cookie_control" to true,
+            "third_party_cookies" to false,
+            "https_only" to true,
+            "fingerprint_protection" to true,
+            "clipboard_warn" to true,
+            "password_warn" to true,
+            "popup_blocker" to true,
+            "safe_browsing" to true,
+            "auto_clear_history" to false,
+            "video_download_detect" to true,
+            "background_audio" to true,
+            "video_screenshot" to true,
+            "video_ab_repeat" to true,
+            "video_audio_only" to true,
+            "video_auto_rotate" to true,
+            "video_gestures" to true,
+            "download_auto_rename" to true,
+            "download_notifications" to true,
+            "download_duplicate_check" to true,
+            "toolbar_home" to true,
+            "toolbar_new_tab" to true,
+            "toolbar_tabs" to true,
+            "toolbar_menu" to true,
+            "toolbar_bottom" to false,
+            "tab_animation" to true,
+            "external_links_new_tab" to true
+        )
+        val editor = prefs.edit()
+        var changed = false
+        defaults.forEach { (key, value) ->
+            if (!prefs.contains(key)) {
+                editor.putBoolean(key, value)
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
+
+    private fun prefBool(key: String, def: Boolean = false) = prefs.getBoolean(key, def)
+
+    private fun applyPrivacySettings(w: WebView) {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(prefBool("cookie_control", true))
+        cm.setAcceptThirdPartyCookies(w, prefBool("third_party_cookies", false))
+        w.settings.safeBrowsingEnabled = prefBool("safe_browsing", true)
+        w.settings.javaScriptCanOpenWindowsAutomatically = !prefBool("popup_blocker", true)
+        w.settings.setSupportMultipleWindows(prefBool("external_links_new_tab", true))
+        if (prefBool("fingerprint_protection", false)) {
+            w.settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        } else if (!desktop) {
+            w.settings.userAgentString = WebSettings.getDefaultUserAgent(this)
+        }
+    }
+
+    private fun showSitePermissionManager() {
+        val items = arrayOf("Clear saved location permissions", "Open Android app permissions")
+        AlertDialog.Builder(this).setTitle("Website Permissions")
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    GeolocationPermissions.getInstance().clearAll()
+                    toast("Saved location permissions cleared")
+                } else {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName))
+                    try { startActivity(intent) } catch (_: Exception) { toast("Settings unavailable") }
+                }
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showPrivacySettings() {
+        val labels = arrayOf("Block known trackers", "Accept cookies", "Allow third-party cookies", "HTTPS-only navigation", "Fingerprinting reduction", "Clipboard read warning", "Warn before sending passwords over HTTP", "Block pop-up windows", "Google Safe Browsing", "Auto-clear history when app closes")
+        val keys = arrayOf("tracker_blocking", "cookie_control", "third_party_cookies", "https_only", "fingerprint_protection", "clipboard_warn", "password_warn", "popup_blocker", "safe_browsing", "auto_clear_history")
+        val defaults = booleanArrayOf(true, true, false, false, false, true, true, true, true, false)
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], defaults[i]) }
+        AlertDialog.Builder(this).setTitle("Privacy & Security")
+            .setMultiChoiceItems(labels, checked) { _, i, value ->
+                prefs.edit().putBoolean(keys[i], value).apply()
+                if (i == 0) dnsCache.clear()
+                tabs.forEach { applyPrivacySettings(it); if (i == 1 || i == 2) it.reload() }
+                tabs.getOrNull(cur)?.let { installPrivacyGuards(it) }
+            }
+            .setNeutralButton("Secure DNS") { _, _ -> showDnsProviderSettings() }
+            .setPositiveButton("Clear data") { _, _ -> showClearDataCategories() }
+            .setNegativeButton("Done", null).show()
+    }
+
+    private fun showDnsProviderSettings() {
+        val names = arrayOf("AdGuard DNS", "Cloudflare DNS", "Google DNS")
+        val values = arrayOf("adguard", "cloudflare", "google")
+        val current = values.indexOf(prefs.getString("secure_dns_provider", "adguard")).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Secure DNS provider")
+            .setSingleChoiceItems(names, current) { d, which ->
+                prefs.edit().putString("secure_dns_provider", values[which]).apply()
+                dnsCache.clear()
+                d.dismiss()
+                toast(names[which] + " selected")
+            }
+            .setNeutralButton("Android Private DNS status") { _, _ ->
+                val mode = Settings.Global.getString(contentResolver, "private_dns_mode") ?: "unknown"
+                val provider = Settings.Global.getString(contentResolver, "private_dns_specifier") ?: "Not specified"
+                AlertDialog.Builder(this).setTitle("Android Private DNS")
+                    .setMessage("Mode: " + mode + "\nProvider: " + provider + "\nAether DNS-over-HTTPS is separate from Android Private DNS.")
+                    .setPositiveButton("OK", null).show()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showClearDataCategories() {
+        val labels = arrayOf("Browsing history", "Search history", "Cookies", "Cached files", "Form data", "Saved download list", "Website storage")
+        val checked = booleanArrayOf(true, true, false, true, false, false, false)
+        AlertDialog.Builder(this).setTitle("Clear browsing data")
+            .setMultiChoiceItems(labels, checked) { _, i, value -> checked[i] = value }
+            .setPositiveButton("Clear selected") { _, _ ->
+                if (checked[0]) { webHist.clear(); saveWebHist() }
+                if (checked[1]) { searchHist.clear(); saveSearchHist() }
+                if (checked[2]) CookieManager.getInstance().removeAllCookies(null)
+                if (checked[3]) tabs.forEach { it.clearCache(true) }
+                if (checked[4]) tabs.forEach { it.clearFormData() }
+                if (checked[5]) { downloadHist.clear(); saveDownloads() }
+                if (checked[6]) WebStorage.getInstance().deleteAllData()
+                toast("Selected data cleared")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun installPrivacyGuards(w: WebView) {
+        val clipboard = prefBool("clipboard_warn", true)
+        val password = prefBool("password_warn", true)
+        val fingerprint = prefBool("fingerprint_protection", false)
+        val script = "(function(){window.__aetherPrivacyGuards=1;" +
+            "if(" + clipboard + "){try{if(navigator.clipboard&&navigator.clipboard.readText){const old=navigator.clipboard.readText.bind(navigator.clipboard);navigator.clipboard.readText=()=>confirm('Allow this website to read your clipboard?')?old():Promise.reject(new Error('Denied'));}}catch(e){}}" +
+            "if(" + password + "&&location.protocol==='http:'){document.addEventListener('submit',e=>{if(e.target&&e.target.querySelector('input[type=password]')&&!confirm('This page is not secure. Send your password over HTTP?'))e.preventDefault();},true);}" +
+            "if(" + fingerprint + "){try{Object.defineProperty(navigator,'hardwareConcurrency',{get:()=>4});Object.defineProperty(navigator,'deviceMemory',{get:()=>4});}catch(e){}}" +
+            "})();"
+        w.evaluateJavascript(script, null)
+    }
+
+
+    private fun showVideoSettings() {
+        val labels = arrayOf("Detect direct video files and show download button", "Background audio", "Video screenshot", "Enable A-B repeat controls", "Audio-only playback mode", "Auto-rotate fullscreen video", "Video gesture controls")
+        val keys = arrayOf("video_download_detect", "background_audio", "video_screenshot", "video_ab_repeat", "video_audio_only", "video_auto_rotate", "video_gestures")
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], true) }
+        AlertDialog.Builder(this).setTitle("Video & Media")
+            .setMultiChoiceItems(labels, checked) { _, i, value ->
+                prefs.edit().putBoolean(keys[i], value).apply()
+                if (i == 1) backgroundAudioEnabled = value
+                if (i == 0 && !value) { detectedVideoUrl = null; refreshVideoQuickButton() }
+                if (i == 0 && value) tabs.getOrNull(cur)?.let { installMediaMonitor(it) }
+            }
+            .setNeutralButton("Video tools") { _, _ -> showVideoQuickActions() }
+            .setPositiveButton("Playback speed") { _, _ ->
+                val options = arrayOf("0.5×", "1×", "1.25×", "1.5×", "2×")
+                AlertDialog.Builder(this).setTitle("Playback speed")
+                    .setItems(options) { _, n -> videoJs("var v=document.querySelector('video');if(v)v.playbackRate=" + floatArrayOf(0.5f,1f,1.25f,1.5f,2f)[n]) }.show()
+            }.setNegativeButton("Done", null).show()
+    }
+
+    private fun refreshVideoQuickButton() {
+        if (!::container.isInitialized) return
+        videoQuickButton?.let { if (it.parent === container) container.removeView(it) }
+        videoQuickButton = null
+        if (!prefBool("video_download_detect", true) || detectedVideoUrl.isNullOrBlank()) return
+        val button = TextView(this)
+        button.text = "↓  Video"
+        button.textSize = 13f
+        button.setTextColor(Color.WHITE)
+        button.gravity = Gravity.CENTER
+        button.setPadding(dp(16), dp(10), dp(16), dp(10))
+        button.background = glass(22, 0xE8, 0xD0)
+        button.elevation = dp(10).toFloat()
+        button.setOnClickListener { showVideoQuickActions() }
+        val params = FrameLayout.LayoutParams(wc, wc, Gravity.BOTTOM or Gravity.END)
+        params.setMargins(0, 0, dp(18), dp(22))
+        container.addView(button, params)
+        videoQuickButton = button
+    }
+
+    private fun showVideoQuickActions() {
+        val url = detectedVideoUrl
+        val labels = arrayOf("Download detected video", "Capture video screenshot", "Toggle video loop", "Toggle audio-only mode", "Set A-B repeat", "Volume boost", "Subtitle appearance", "Media queue", "Schedule detected video")
+        AlertDialog.Builder(this).setTitle("Video tools").setItems(labels) { _, which ->
+            when (which) {
+                0 -> if (!url.isNullOrBlank()) startDownload(url, tabs.getOrNull(cur)?.settings?.userAgentString, null, "video/*") else toast("No direct video URL detected")
+                1 -> captureVideoFrame()
+                2 -> videoJs("var v=document.querySelector('video');if(v)v.loop=!v.loop")
+                3 -> {
+                    if (!prefBool("video_audio_only", true)) { toast("Enable Audio-only mode in Video & Media settings"); return@setItems }
+                    videoJs("var v=document.querySelector('video');if(v){v.style.opacity=v.style.opacity==='0'?'1':'0';v.style.pointerEvents=v.style.opacity==='0'?'none':''}")
+                }
+                4 -> showAbRepeatDialog()
+                5 -> showVolumeBoostDialog()
+                6 -> showSubtitleSettings()
+                7 -> showMediaQueue()
+                8 -> showScheduleDownloadDialog()
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun captureVideoFrame() {
+        if (!prefBool("video_screenshot", true)) { toast("Enable Video screenshot in settings"); return }
+        videoJs("try{var v=document.querySelector('video');if(v){var c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);if(window.AetherVideo)AetherVideo.saveFrame(c.toDataURL('image/png').split(',')[1]);}}catch(e){}")
+    }
+
+    private fun saveVideoFrame(data: String?) {
+        try {
+            if (data.isNullOrBlank()) { toast("Video frame unavailable"); return }
+            val bytes = Base64.decode(data, Base64.DEFAULT)
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { toast("Could not capture frame"); return }
+            MediaStore.Images.Media.insertImage(contentResolver, bitmap, "Aether video screenshot", "Captured in Aether Browser")
+            bitmap.recycle()
+            toast("Video screenshot saved")
+        } catch (_: Exception) { toast("This video does not allow frame capture") }
+    }
+
+
+    private fun showVolumeBoostDialog() {
+        val options = arrayOf("Normal volume", "1.5× boost", "2× boost")
+        AlertDialog.Builder(this).setTitle("Video volume boost")
+            .setItems(options) { _, which ->
+                val gain = floatArrayOf(1f, 1.5f, 2f)[which]
+                videoJs("try{var v=document.querySelector('video');if(v){if(!v.__aetherGain){var c=new (window.AudioContext||window.webkitAudioContext)();var src=c.createMediaElementSource(v);var g=c.createGain();src.connect(g);g.connect(c.destination);v.__aetherGain=g;v.__aetherAudioContext=c;}v.__aetherGain.gain.value=" + gain + ";v.__aetherAudioContext.resume();}}catch(e){}")
+                if (which > 0) toast("Volume boost may be blocked by protected players")
+            }.show()
+    }
+
+    private fun showSubtitleSettings() {
+        val options = arrayOf("Small subtitles", "Medium subtitles", "Large subtitles", "High contrast subtitles")
+        AlertDialog.Builder(this).setTitle("Subtitle appearance")
+            .setItems(options) { _, which ->
+                val size = arrayOf("16px", "22px", "30px", "24px")[which]
+                val bg = if (which == 3) "rgba(0,0,0,.92)" else "rgba(0,0,0,.68)"
+                videoJs("var id='aether-cue-style';var s=document.getElementById(id)||document.createElement('style');s.id=id;s.textContent='video::cue{font-size:" + size + ";background-color:" + bg + ";color:#fff;text-shadow:none}';document.head.appendChild(s)")
+            }.show()
+    }
+
+    private fun showMediaQueue() {
+        if (mediaQueue.isEmpty()) { toast("No direct video links found on this page"); return }
+        val labels = mediaQueue.map { Uri.parse(it).lastPathSegment ?: it }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Media queue")
+            .setItems(labels) { _, which -> newTab(mediaQueue.getOrNull(which) ?: return@setItems) }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun showAbRepeatDialog() {
+        if (!prefBool("video_ab_repeat", true)) { toast("Enable A-B repeat in Video & Media settings"); return }
+        val a = EditText(this).apply { hint = "Start time (seconds)"; inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        val b = EditText(this).apply { hint = "End time (seconds)"; inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(a); addView(b) }
+        AlertDialog.Builder(this).setTitle("A-B repeat").setView(box)
+            .setPositiveButton("Start") { _, _ ->
+                val start = a.text.toString().toFloatOrNull()
+                val end = b.text.toString().toFloatOrNull()
+                if (start != null && end != null && end > start) {
+                    videoJs("var v=document.querySelector('video');if(v){if(v.__aetherAB)clearInterval(v.__aetherAB);v.currentTime=" + start + ";v.__aetherAB=setInterval(()=>{if(v.currentTime>=" + end + ")v.currentTime=" + start + "},120)}")
+                } else toast("Enter valid A and B times")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+
+    private fun showScheduleDownloadDialog() {
+        val url = detectedVideoUrl
+        if (url.isNullOrBlank()) { toast("Open a direct video file first"); return }
+        val delays = longArrayOf(60_000L, 5 * 60_000L, 15 * 60_000L, 60 * 60_000L)
+        val labels = arrayOf("In 1 minute", "In 5 minutes", "In 15 minutes", "In 1 hour")
+        AlertDialog.Builder(this).setTitle("Schedule video download")
+            .setItems(labels) { _, which ->
+                val intent = Intent(this, ScheduledDownloadReceiver::class.java)
+                    .putExtra("url", url)
+                    .putExtra("folder", dlFolder)
+                    .putExtra("ua", tabs.getOrNull(cur)?.settings?.userAgentString)
+                val pending = android.app.PendingIntent.getBroadcast(
+                    this, url.hashCode(), intent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val alarm = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
+                alarm.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + delays[which], pending)
+                toast("Video download scheduled " + labels[which].lowercase())
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showDownloadSettings() {
+        val labels = arrayOf("Automatically rename duplicate filenames", "Show download completion notifications", "Detect duplicate download URLs")
+        val keys = arrayOf("download_auto_rename", "download_notifications", "download_duplicate_check")
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], true) }
+        AlertDialog.Builder(this).setTitle("Downloads")
+            .setMultiChoiceItems(labels, checked) { _, i, value -> prefs.edit().putBoolean(keys[i], value).apply() }
+            .setNeutralButton("Choose folder") { _, _ -> showDownloadFolderDialog() }
+            .setPositiveButton("Done", null).show()
+    }
+
+    private fun showDownloadFolderDialog() {
+        val folders = arrayOf("Aether", "Movies/Aether", "Documents/Aether", "Pictures/Aether", "Music/Aether")
+        val current = folders.indexOf(dlFolder).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Download folder")
+            .setSingleChoiceItems(folders, current) { d, which ->
+                prefs.edit().putString("download_folder", folders[which]).apply()
+                d.dismiss()
+                toast("Downloads will be saved in Download/" + folders[which])
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showUiSettings() {
+        val labels = arrayOf("Show Home button", "Show New Tab button", "Show Tabs button", "Show Menu button", "Place toolbar at bottom", "Animate tab switching", "Open external links in new tabs")
+        val keys = arrayOf("toolbar_home", "toolbar_new_tab", "toolbar_tabs", "toolbar_menu", "toolbar_bottom", "tab_animation", "external_links_new_tab")
+        val checked = BooleanArray(keys.size) { i -> prefBool(keys[i], true) }
+        AlertDialog.Builder(this).setTitle("UI & Navigation")
+            .setMultiChoiceItems(labels, checked) { _, i, value ->
+                prefs.edit().putBoolean(keys[i], value).apply()
+                if (i < 4) applyToolbarVisibility()
+                if (i == 6) tabs.forEach { applyPrivacySettings(it) }
+                if (i == 4 && ::toolbarGroup.isInitialized) {
+                    val lp = toolbarGroup.layoutParams as FrameLayout.LayoutParams
+                    lp.gravity = if (value) Gravity.BOTTOM else Gravity.TOP
+                    toolbarGroup.layoutParams = lp
+                    toolbarGroup.translationY = 0f
+                }
+            }.setPositiveButton("Done", null).show()
+    }
+
+    private fun applyToolbarVisibility() {
+        if (!::homeBtn.isInitialized) return
+        homeBtn.visibility = if (prefBool("toolbar_home", true)) View.VISIBLE else View.GONE
+        plusBtn.visibility = if (prefBool("toolbar_new_tab", true)) View.VISIBLE else View.GONE
+        tabsBtn.visibility = if (prefBool("toolbar_tabs", true)) View.VISIBLE else View.GONE
+        menuBtn.visibility = if (prefBool("toolbar_menu", true)) View.VISIBLE else View.GONE
     }
 
     private fun showToolbox() {
@@ -2640,6 +3365,7 @@ window.vxFeedErr=function(){
         val tools = listOf(
             Tool(28, "Homepage Settings", "Shortcuts, Discover & background") { showHomepageSettings() },
             Tool(27, "Theme", "Purple, Light & OLED Dark") { showThemeDialog() },
+            Tool(21, "Reload", "Reload the current page") { dismissToolbox(); tabs.getOrNull(cur)?.reload() },
             Tool(10, "Ad Blocker", "AdGuard DNS: " + onOff(adblock)) { adblock = !adblock; tabs[cur].reload(); dismissToolbox() },
             Tool(11, "Incognito Mode", "Browse privately") { dismissToolbox(); newTab("home", true) },
             Tool(13, "Screenshot", "Capture screen") { dismissToolbox(); screenshot() },
@@ -2651,37 +3377,62 @@ window.vxFeedErr=function(){
             Tool(26, "Install and create shortcut", "Add this website to your home screen") { dismissToolbox(); installAndCreateShortcut() },
             Tool(23, "History", "Websites and searches") { dismissToolbox(); showHistory(false) },
             Tool(24, "Clear History", "Delete browsing data") { dismissToolbox(); showClearDialog() },
-            Tool(21, "Reload", "Reload page") { dismissToolbox(); tabs[cur].reload() },
-            Tool(25, "Help & Feedback", "Message the developer") { dismissToolbox(); showHelp() }
+            Tool(25, "Help & Feedback", "Help, bug reports & suggestions") { dismissToolbox(); showHelp() }
         )
         populateToolboxPage("Aether Browser", "Quick tools & settings", tools, false)
         val width = minOf(resources.displayMetrics.widthPixels - dp(28), dp(390))
         val height = minOf(resources.displayMetrics.heightPixels - tbH - dp(28), dp(660))
-        val popup = PopupWindow(panel, width, height, true)
-        popup.isOutsideTouchable = true
+        // A transparent activity-window backdrop handles outside taps with the same close motion.
+        overlay.removeAllViews()
+        val backdrop = View(this)
+        backdrop.setBackgroundColor(Color.TRANSPARENT)
+        backdrop.setOnClickListener { dismissToolbox(true) }
+        overlay.addView(backdrop, FrameLayout.LayoutParams(mp, mp))
+        overlay.visibility = View.VISIBLE
+        toolboxBackdrop = backdrop
+
+        val popup = PopupWindow(panel, width, height, false)
+        // Keep Back handling in the Activity; outside taps are handled by the backdrop above.
+        popup.isOutsideTouchable = false
         popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         popup.elevation = dp(18).toFloat()
         popup.setOnDismissListener {
             toolboxPopup = null
             toolboxContent = null
+            toolboxBackdrop = null
+            overlay.removeAllViews()
+            overlay.visibility = View.GONE
             if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
         }
         toolboxPopup = popup
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(10).toFloat(), dp(10).toFloat(), Shader.TileMode.CLAMP))
         popup.showAsDropDown(menuBtn, -dp(8), dp(4), Gravity.END)
-        panel.pivotX = panel.width.toFloat()
-        panel.pivotY = 0f
-        panel.alpha = 0f
-        panel.scaleX = 0.88f
-        panel.scaleY = 0.88f
-        panel.translationX = dp(12).toFloat()
-        panel.translationY = -dp(8).toFloat()
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
-            .setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        panel.post {
+            val pivot = overlayPivotFor(menuBtn, panel)
+            panel.pivotX = pivot.first
+            panel.pivotY = pivot.second
+            panel.alpha = 0.28f
+            panel.scaleX = 0.14f
+            panel.scaleY = 0.14f
+            panel.translationX = 0f
+            panel.translationY = 0f
+            runParallelOverlayAnimation(panel, true, true)
+        }
     }
 
-    private fun dismissToolbox() {
-        toolboxPopup?.dismiss()
+    private fun dismissToolbox(animate: Boolean = false) {
+        val popup = toolboxPopup ?: return
+        val panel = popup.contentView
+        if (animate && popup.isShowing && panel != null) {
+            val pivot = overlayPivotFor(menuBtn, panel)
+            panel.pivotX = pivot.first
+            panel.pivotY = pivot.second
+            runParallelOverlayAnimation(panel, false, true) {
+                if (toolboxPopup === popup) popup.dismiss()
+            }
+            return
+        }
+        popup.dismiss()
         toolboxPopup = null
         toolboxContent = null
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
@@ -2707,7 +3458,7 @@ window.vxFeedErr=function(){
         val sub = TextView(this).apply { text = subtitle; textSize = 12f; setTextColor(cGray) }
         titles.addView(n1); titles.addView(sub)
         head.addView(titles, lp(0, wc, 1f))
-        val close = IconView(this, 7).apply { tint = cGray; setOnClickListener { dismissToolbox() } }
+        val close = IconView(this, 7).apply { tint = cGray; setOnClickListener { dismissToolbox(true) } }
         head.addView(close, lp(dp(38), dp(40)))
         col.addView(head)
         for (tool in tools) {
@@ -2780,13 +3531,13 @@ window.vxFeedErr=function(){
         sv.addView(col)
         page.addView(head); page.addView(sv, lp(mp, 0, 1f))
         openOverlay(page)
-        staggerIn(cards)
+        // Let the parent panel finish its anchored motion without child animations fighting it.
     }
 
     private fun tabCard(i: Int): View {
         val w = tabs[i]
-        val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL; card.setPadding(dp(8), dp(8), dp(8), dp(8))
-        val bg = glass(16)
+        val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL; card.minimumHeight = dp(210); card.setPadding(dp(9), dp(9), dp(9), dp(9))
+        val bg = glass(18)
         if (i == cur) bg.setStroke(dp(2), cAccent)
         card.background = bg
 
@@ -2796,16 +3547,24 @@ window.vxFeedErr=function(){
 
         val head = LinearLayout(this); head.orientation = LinearLayout.HORIZONTAL; head.gravity = Gravity.CENTER_VERTICAL
         val tv = TextView(this); tv.text = name; tv.textSize = 12f; tv.setTextColor(cText); tv.maxLines = 1; tv.ellipsize = TextUtils.TruncateAt.END; tv.setPadding(dp(4), 0, 0, 0)
-        val x = IconView(this, 7); x.ratio = 0.5f; x.setOnClickListener { closeTabAt(i); showTabsPage() }
+        val x = IconView(this, 7); x.ratio = 0.5f
+        x.setOnClickListener {
+            closeTabAt(i)
+            closeOverlay()
+            handler.postDelayed({
+                if (!isFinishing && overlay.visibility != View.VISIBLE) showTabsPage()
+            }, 230L)
+        }
         head.addView(tv, lp(0, wc, 1f)); head.addView(x, lp(dp(32), dp(32)))
 
         val iv = ImageView(this); iv.scaleType = ImageView.ScaleType.CENTER_CROP; iv.setBackgroundColor(cBg)
         val th = thumbs[w]
         if (th != null) iv.setImageBitmap(th)
 
-        card.addView(head); card.addView(iv, lp(mp, dp(150)))
+        card.addView(head); card.addView(iv, lp(mp, dp(170)))
         pressAnim(card)
         card.setOnClickListener { closeOverlay(); switchTo(i) }
+        card.alpha = 0.96f
         return card
     }
 
@@ -2832,16 +3591,21 @@ window.vxFeedErr=function(){
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url.toString()
                 if (u.startsWith("aether://")) { handleAether(u); return true }
+                if (request.isForMainFrame && prefBool("https_only", false) && request.url.scheme == "http") {
+                    view.loadUrl(request.url.buildUpon().scheme("https").build().toString())
+                    return true
+                }
                 return false
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (adblock && !request.isForMainFrame) {
+                if ((adblock || prefBool("tracker_blocking", true)) && !request.isForMainFrame) {
                     val sch = request.url.scheme
                     val host = request.url.host ?: ""
                     val isIp = host.all { it.isDigit() || it == '.' || it == ':' }
                     if ((sch == "http" || sch == "https") && host.isNotEmpty() && host != "aether.local" && !isIp) {
-                        if (blocked.any { host == it || host.endsWith(".$it") } || dohBlocked(host)) {
+                        val trackers = listOf("facebook.net", "connect.facebook.net", "googletagmanager.com", "hotjar.com", "mixpanel.com", "segment.io", "scorecardresearch.com", "quantserve.com", "clarity.ms")
+                        if ((adblock && blocked.any { host == it || host.endsWith(".$it") }) || (prefBool("tracker_blocking", true) && trackers.any { host == it || host.endsWith(".$it") }) || (adblock && dohBlocked(host))) {
                             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                         }
                     }
@@ -2851,6 +3615,7 @@ window.vxFeedErr=function(){
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 if (view === tabs.getOrNull(cur)) {
+                    mediaPlaying = false
                     urlBar.text = display(url)
                     updateToolbar(url)
                     showToolbar()
@@ -2859,6 +3624,8 @@ window.vxFeedErr=function(){
 
             override fun onPageFinished(view: WebView, url: String) {
                 inject(view, url)
+                installPrivacyGuards(view)
+                installMediaMonitor(view)
                 if (url.startsWith(homeUrl)) {
                     view.evaluateJavascript("window.vxSetTheme&&window.vxSetTheme(" + JSONObject.quote(themeMode) + ");window.vxSetDiscover&&window.vxSetDiscover(" + prefs.getBoolean("discover_enabled", true) + ")", null)
                     val f = forceFeed; forceFeed = false; loadFeed(f)
@@ -2873,6 +3640,20 @@ window.vxFeedErr=function(){
             }
         }
 
+        w.addJavascriptInterface(object {
+            @JavascriptInterface fun onMediaState(playing: Boolean, title: String?, hasVideo: Boolean) {
+                runOnUiThread {
+                    // Ignore callbacks from background tabs; they must not trigger PiP.
+                    if (w === tabs.getOrNull(cur)) onWebMediaState(playing, title, hasVideo)
+                }
+            }
+        }, "AetherMedia")
+        w.addJavascriptInterface(object {
+            @JavascriptInterface fun onVideoFound(url: String?) { runOnUiThread { if (w === tabs.getOrNull(cur)) { detectedVideoUrl = url; refreshVideoQuickButton() } } }
+            @JavascriptInterface fun saveFrame(data: String?) { runOnUiThread { saveVideoFrame(data) } }
+            @JavascriptInterface fun onQueueFound(json: String?) { runOnUiThread { try { mediaQueue.clear(); val a = JSONArray(json ?: "[]"); for (i in 0 until a.length()) mediaQueue.add(a.getString(i)) } catch (_: Exception) {} } }
+        }, "AetherVideo")
+
         w.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 if (view !== tabs.getOrNull(cur)) return
@@ -2882,6 +3663,24 @@ window.vxFeedErr=function(){
 
             override fun onPermissionRequest(request: PermissionRequest) { runOnUiThread { handleWebPermission(request) } }
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) { handleGeo(origin, callback) }
+
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+                if (!prefBool("external_links_new_tab", true) || !isUserGesture) return false
+                val temp = WebView(this@MainActivity)
+                temp.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        val target = request.url.toString()
+                        if (target.startsWith("http://") || target.startsWith("https://")) newTab(target)
+                        v.stopLoading()
+                        v.destroy()
+                        return true
+                    }
+                }
+                val transport = resultMsg.obj as WebView.WebViewTransport
+                transport.webView = temp
+                resultMsg.sendToTarget()
+                return true
+            }
 
             override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<Uri>>, fileChooserParams: WebChromeClient.FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
@@ -2906,6 +3705,15 @@ window.vxFeedErr=function(){
         w.setDownloadListener { dlUrl, userAgent, contentDisposition, mime, _ ->
             startDownload(dlUrl, userAgent, contentDisposition, mime)
         }
+        w.setOnLongClickListener {
+            val hit = w.hitTestResult
+            val imageUrl = hit.extra
+            if ((hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) && !imageUrl.isNullOrBlank()) {
+                startDownload(imageUrl, w.settings.userAgentString, null, "image/*")
+                true
+            } else false
+        }
+        applyPrivacySettings(w)
 
         // Keep the address/navigation bar fixed. Moving it while WebView scrolls
         // changes the touch coordinate space and caused visible wobble on some devices.
@@ -2916,12 +3724,36 @@ window.vxFeedErr=function(){
         if (url == "home") showHome(w) else w.loadUrl(normalize(url))
     }
 
+    private fun installMediaMonitor(web: WebView) {
+        val script = """(function(){
+          if(window.__aetherMediaMonitor)return; window.__aetherMediaMonitor=true;
+          const collect=root=>{let found=[...root.querySelectorAll('video,audio')];root.querySelectorAll('*').forEach(el=>{if(el.shadowRoot)found=found.concat(collect(el.shadowRoot))});return found};
+          const report=()=>{try{const all=collect(document);const active=all.filter(m=>!m.paused&&!m.ended);const video=active.some(m=>m.tagName==='VIDEO');if(window.AetherMedia)AetherMedia.onMediaState(active.length>0,document.title||location.hostname,video)}catch(e){}};
+          const bind=m=>{if(m.__aetherBound)return;m.__aetherBound=true;['play','playing','pause','ended','emptied','loadedmetadata'].forEach(e=>m.addEventListener(e,report,true));};
+          const videoScan=()=>{try{const vs=collect(document).filter(m=>m.tagName==='VIDEO');const urls=[...new Set(vs.map(v=>v.currentSrc||v.src||'').filter(u=>/^https?:/.test(u)))];if(window.AetherVideo){if(urls.length)AetherVideo.onVideoFound(urls[0]);AetherVideo.onQueueFound(JSON.stringify(urls));}}catch(e){}};
+          const scan=()=>{collect(document).forEach(bind);report();if(true)videoScan()};
+          new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('visibilitychange',report,true);scan();setInterval(scan,1200);
+        })();""";
+        web.evaluateJavascript(script, null)
+    }
+
+    override fun onDestroy() {
+        if (prefBool("auto_clear_history", false)) { webHist.clear(); searchHist.clear(); saveWebHist(); saveSearchHist() }
+        if (prefBool("auto_clear_history", false)) { webHist.clear(); searchHist.clear(); saveWebHist(); saveSearchHist() }
+        if (mediaReceiverRegistered) {
+            try { unregisterReceiver(mediaControlReceiver) } catch (_: Exception) { }
+            mediaReceiverRegistered = false
+        }
+        super.onDestroy()
+    }
+
     private fun switchTo(i: Int) {
         tabs.getOrNull(cur)?.let { captureThumb(it) }
         container.removeAllViews()
         cur = i
         container.addView(tabs[i], FrameLayout.LayoutParams(mp, mp))
-        animateIn(container)
+        if (prefBool("tab_animation", true)) animateIn(container)
+        refreshVideoQuickButton()
         urlBar.text = display(tabs[i].url)
         tabsBtn.count = tabs.size
         tabsBtn.invalidate()
