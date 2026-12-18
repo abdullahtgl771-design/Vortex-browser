@@ -422,7 +422,7 @@ class MainActivity : Activity() {
 
     private fun syncAetherCloud() {
         val now = System.currentTimeMillis()
-        if (now - prefs.getLong("aether_last_sync", 0L) < 5 * 60 * 1000L) return
+        if (now - prefs.getLong("aether_last_sync", 0L) < 30 * 1000L) return
         prefs.edit().putLong("aether_last_sync", now).apply()
         Thread {
             var connection: HttpURLConnection? = null
@@ -2213,6 +2213,7 @@ class MainActivity : Activity() {
         val shortcutData = JSONObject.quote(homeShortcuts().toString())
         val homeBg = prefs.getString("home_bg_data", null) ?: ""
         val discoverDisplay = if (prefs.getBoolean("discover_enabled", true)) "block" else "none"
+        val shortcutsDisplay = if (prefs.getBoolean("cloud_homepage_shortcuts_enabled", true)) "grid" else "none"
         val searchWidgetStyle = prefs.getString("search_widget_style", "glass") ?: "glass"
         val searchVoice = prefs.getBoolean("search_widget_voice", true)
         val searchLens = prefs.getBoolean("search_widget_lens", true)
@@ -2305,7 +2306,7 @@ $greetDiv
 <span class="dv" style="$dividerStyle"></span>
 <span class="ic" style="$lensStyle" onclick="event.stopPropagation();location.href='https://lens.google.com/'"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.5"/></svg></span>
 </div>
-<div class="grid a4" id="shortcuts"></div>
+<div class="grid a4" id="shortcuts" style="display:$shortcutsDisplay"></div>
 <div class="card glass a5" id="discoverCard" style="display:$discoverDisplay">
 <div class="ch">
 <svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2c1 3-1 4.5-2.5 6.5C8 10.5 7 12 7 14.5A5 5 0 0 0 17 14.5c0-2-1-3.2-2-4.5 0 1.2-.6 2-1.4 2.4C14 9.5 13.5 5 12 2z" fill="url(#fl)"/></svg>
