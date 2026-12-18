@@ -263,6 +263,13 @@ class MainActivity : Activity() {
     private val searchHist = mutableListOf<String>()
     private val downloadHist = mutableListOf<DownloadItem>()
     private val handler = Handler(Looper.getMainLooper())
+    private val cloudSyncRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing) return
+            syncAetherCloud()
+            handler.postDelayed(this, 30_000L)
+        }
+    }
     private lateinit var toolbarGroup: LinearLayout
     private lateinit var fs: FrameLayout
     private lateinit var fsTop: LinearLayout
@@ -514,7 +521,21 @@ class MainActivity : Activity() {
         super.onResume()
         tabs.firstOrNull()?.resumeTimers()
         tabs.forEach { it.onResume() }
-        if (::prefs.isInitialized) syncAetherCloud()
+        if (::prefs.isInitialized) {
+            handler.removeCallbacks(cloudSyncRunnable)
+            syncAetherCloud()
+            handler.postDelayed(cloudSyncRunnable, 30_000L)
+        }
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(cloudSyncRunnable)
+        saveSession()
+        if (!backgroundAudioEnabled) {
+            tabs.forEach { it.onPause() }
+            tabs.firstOrNull()?.pauseTimers()
+        }
+        super.onPause()
     }
 
     override fun onUserLeaveHint() {
