@@ -570,7 +570,7 @@ class MainActivity : Activity() {
         }
         card.addView(line, LinearLayout.LayoutParams(dp(112), dp(2)).apply { bottomMargin = dp(20) })
         val message = TextView(this).apply {
-            tag = "maintenance-message"
+            this.tag = "maintenance-message"
             text = "Aether Browser is temporarily under maintenance. Please try again soon."
             textSize = 15f
             gravity = Gravity.CENTER
