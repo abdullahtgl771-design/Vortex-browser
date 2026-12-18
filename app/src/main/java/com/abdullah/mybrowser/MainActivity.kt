@@ -508,15 +508,6 @@ class MainActivity : Activity() {
         dismissToolbox()
     }
 
-    override fun onPause() {
-        saveSession()
-        if (!backgroundAudioEnabled) {
-            tabs.forEach { it.onPause() }
-            tabs.firstOrNull()?.pauseTimers()
-        }
-        super.onPause()
-    }
-
     override fun onResume() {
         super.onResume()
         tabs.firstOrNull()?.resumeTimers()
