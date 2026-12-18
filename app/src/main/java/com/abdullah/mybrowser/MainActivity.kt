@@ -2377,15 +2377,16 @@ body[data-theme="light"] .sb.glass{background:rgba(255,255,255,.72)}
 .sc:nth-child(6) i{background:#080808;border-color:#303030}
 .sc:nth-child(5) svg text{fill:#202124}
 .card{margin-top:30px;width:100%;max-width:520px;border-radius:26px;padding:6px 16px 12px}
-#discoverCard.glass{position:relative;isolation:isolate;overflow:hidden;background:rgba(255,255,255,.105);border:1px solid rgba(255,255,255,.19);backdrop-filter:blur(30px) saturate(1.35);-webkit-backdrop-filter:blur(30px) saturate(1.35);box-shadow:0 10px 30px rgba(0,0,0,.16)}
-body[data-theme="light"] #discoverCard.glass{background:rgba(255,255,255,.68);border-color:rgba(40,32,65,.16);box-shadow:0 10px 28px rgba(45,35,75,.10);backdrop-filter:blur(30px) saturate(1.25);-webkit-backdrop-filter:blur(30px) saturate(1.25)}
-body[data-theme="oled"] #discoverCard.glass{background:rgba(22,22,27,.78);border-color:rgba(255,255,255,.14);backdrop-filter:blur(30px) saturate(1.2);-webkit-backdrop-filter:blur(30px) saturate(1.2)}
+#discoverCard.glass{position:relative;overflow:hidden;background:rgba(24,22,32,.34);border:1px solid rgba(255,255,255,.20);backdrop-filter:blur(32px) saturate(1.4);-webkit-backdrop-filter:blur(32px) saturate(1.4);box-shadow:0 10px 30px rgba(0,0,0,.16)}
+body[data-theme="light"] #discoverCard.glass{background:rgba(255,255,255,.36);border-color:rgba(40,32,65,.20);box-shadow:0 10px 28px rgba(45,35,75,.10);backdrop-filter:blur(32px) saturate(1.3);-webkit-backdrop-filter:blur(32px) saturate(1.3)}
+body[data-theme="oled"] #discoverCard.glass{background:rgba(18,18,22,.52);border-color:rgba(255,255,255,.16);backdrop-filter:blur(32px) saturate(1.25);-webkit-backdrop-filter:blur(32px) saturate(1.25)}
 #discoverCard .it{background:rgba(255,255,255,.025)}
 body[data-theme="light"] #discoverCard .it{background:rgba(255,255,255,.18)}
 .ch{display:flex;align-items:center;gap:12px;padding:12px 0}
 .ch b{flex:1;font-weight:500;font-size:19px}
-.ib{display:flex;flex:0 0 40px;align-items:center;justify-content:center;width:40px;height:40px;padding:0;margin:0;color:var(--muted);text-decoration:none;box-sizing:border-box}
-.ib svg{display:block;width:20px;height:20px;flex:none;transform:none}
+.ib{display:flex;flex:0 0 40px;align-items:center;justify-content:center;width:40px;height:40px;min-width:40px;padding:0;margin:0;color:var(--muted);text-decoration:none;box-sizing:border-box;background:transparent!important;border:0!important;border-radius:50%;outline:none!important;box-shadow:none!important;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
+.ib:focus,.ib:focus-visible,.ib:active{background:transparent!important;outline:none!important;box-shadow:none!important}
+.ib svg{display:block;width:20px;height:20px;flex:none;transform:none;pointer-events:none}
 @keyframes sp{to{transform:rotate(360deg)}}
 .spin svg{animation:sp .9s linear infinite}
 .it{display:block;padding:14px 2px;border-top:1px solid var(--divider);color:var(--text);text-decoration:none}
