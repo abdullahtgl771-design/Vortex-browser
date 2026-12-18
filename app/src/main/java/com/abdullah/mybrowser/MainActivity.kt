@@ -382,7 +382,7 @@ class MainActivity : Activity() {
         if (!launchUrl.isNullOrBlank()) newTab(launchUrl) else restoreSession()
     }
 
-    private val aetherApiBase = "https://aether-browser-admin.aether-browser-admin.workers.dev"
+    private val aetherApiBase = "https://aether-admin-abdullah-hossain.vercel.app"
 
     private fun deviceTelemetryId(): String {
         val existing = prefs.getString("aether_telemetry_device_id", null)
@@ -449,6 +449,36 @@ class MainActivity : Activity() {
                             .setPositiveButton("OK", null)
                             .show()
                         sendAetherTelemetry("maintenance_shown")
+                    } else if (!isFinishing) {
+                        val announcement = root.optJSONObject("announcement")
+                        val announcementId = announcement?.optString("id", "") ?: ""
+                        if (announcementId.isNotBlank() && prefs.getString("aether_last_announcement", "") != announcementId) {
+                            prefs.edit().putString("aether_last_announcement", announcementId).apply()
+                            AlertDialog.Builder(this)
+                                .setTitle(announcement.optString("title", "Aether Browser announcement"))
+                                .setMessage(announcement.optString("body", ""))
+                                .setPositiveButton("Got it", null)
+                                .show()
+                        } else {
+                            val release = root.optJSONObject("latest_release")
+                            val releaseVersion = release?.optString("version", "") ?: ""
+                            if (releaseVersion.isNotBlank() && prefs.getString("aether_last_release_prompt", "") != releaseVersion) {
+                                prefs.edit().putString("aether_last_release_prompt", releaseVersion).apply()
+                                val downloadUrl = release.optString("download_url", "")
+                                val builder = AlertDialog.Builder(this)
+                                    .setTitle("Aether Browser update · $releaseVersion")
+                                    .setMessage(release.optString("title", "A new version is available.") + "\n\n" + release.optString("notes", ""))
+                                    .setNegativeButton("Later", null)
+                                if (downloadUrl.startsWith("https://")) {
+                                    builder.setPositiveButton("Download") { _, _ ->
+                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
+                                    }
+                                } else {
+                                    builder.setPositiveButton("OK", null)
+                                }
+                                builder.show()
+                            }
+                        }
                     }
                 }
                 sendAetherTelemetry("remote_config_applied")
@@ -481,6 +511,7 @@ class MainActivity : Activity() {
         super.onResume()
         tabs.firstOrNull()?.resumeTimers()
         tabs.forEach { it.onResume() }
+        if (::prefs.isInitialized) syncAetherCloud()
     }
 
     override fun onUserLeaveHint() {
