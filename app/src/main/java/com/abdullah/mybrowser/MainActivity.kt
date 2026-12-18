@@ -454,8 +454,8 @@ class MainActivity : Activity() {
                             .show()
                         sendAetherTelemetry("maintenance_shown")
                     } else if (!isFinishing) {
-                        val announcement = root.optJSONObject("announcement")
-                        val announcementId = announcement?.optString("id", "") ?: ""
+                        val announcement = root.optJSONObject("announcement") ?: JSONObject()
+                        val announcementId = announcement.optString("id", "")
                         if (announcementId.isNotBlank() && prefs.getString("aether_last_announcement", "") != announcementId) {
                             prefs.edit().putString("aether_last_announcement", announcementId).apply()
                             AlertDialog.Builder(this)
@@ -464,8 +464,8 @@ class MainActivity : Activity() {
                                 .setPositiveButton("Got it", null)
                                 .show()
                         } else {
-                            val release = root.optJSONObject("latest_release")
-                            val releaseVersion = release?.optString("version", "") ?: ""
+                            val release = root.optJSONObject("latest_release") ?: JSONObject()
+                            val releaseVersion = release.optString("version", "")
                             if (releaseVersion.isNotBlank() && prefs.getString("aether_last_release_prompt", "") != releaseVersion) {
                                 prefs.edit().putString("aether_last_release_prompt", releaseVersion).apply()
                                 val downloadUrl = release.optString("download_url", "")
