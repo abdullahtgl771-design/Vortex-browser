@@ -1889,8 +1889,9 @@ class MainActivity : Activity() {
         buildFullscreenUi(frame)
         appRoot = frame
         setContentView(frame)
-        maintenanceLayer = createMaintenanceLayer()
-        frame.addView(maintenanceLayer, FrameLayout.LayoutParams(mp, mp))
+        val maintenance = createMaintenanceLayer()
+        maintenanceLayer = maintenance
+        frame.addView(maintenance, FrameLayout.LayoutParams(mp, mp))
     }
 
     private fun updateToolbar(u: String?) {
