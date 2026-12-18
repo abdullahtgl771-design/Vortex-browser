@@ -377,8 +377,95 @@ class MainActivity : Activity() {
         loadDownloads()
         applyNativeTheme()
         buildUi()
+        syncAetherCloud()
         val launchUrl = intent?.data?.toString()
         if (!launchUrl.isNullOrBlank()) newTab(launchUrl) else restoreSession()
+    }
+
+    private val aetherApiBase = "https://aether-browser-admin.aether-browser-admin.workers.dev"
+
+    private fun deviceTelemetryId(): String {
+        val existing = prefs.getString("aether_telemetry_device_id", null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = java.util.UUID.randomUUID().toString()
+        prefs.edit().putString("aether_telemetry_device_id", created).apply()
+        return created
+    }
+
+    private fun sendAetherTelemetry(eventType: String) {
+        if (!prefs.getBoolean("aether_telemetry_opt_in", false)) return
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                val appVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
+                val payload = JSONObject()
+                    .put("device_id", deviceTelemetryId())
+                    .put("event_type", eventType)
+                    .put("app_version", appVersion)
+                    .put("platform", "Android")
+                connection = (URL("$aetherApiBase/api/telemetry").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                connection.inputStream.close()
+            } catch (_: Exception) {
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }
+
+    private fun syncAetherCloud() {
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$aetherApiBase/api/public/config").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("Accept", "application/json")
+                }
+                val data = connection.inputStream.bufferedReader().use { it.readText() }
+                val root = JSONObject(data)
+                val config = root.optJSONObject("remote_config") ?: JSONObject()
+                if (config.has("homepage_discover")) {
+                    prefs.edit().putBoolean("discover_enabled", config.optBoolean("homepage_discover", true)).apply()
+                }
+                if (config.has("homepage_shortcuts")) {
+                    prefs.edit().putBoolean("cloud_homepage_shortcuts_enabled", config.optBoolean("homepage_shortcuts", true)).apply()
+                }
+                val maintenance = root.optBoolean("maintenance", false)
+                val message = root.optString("maintenance_message", "Aether Browser is temporarily under maintenance.")
+                runOnUiThread {
+                    refreshHomeIfVisible()
+                    if (maintenance && !isFinishing) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Aether Browser maintenance")
+                            .setMessage(message)
+                            .setPositiveButton("OK", null)
+                            .show()
+                        sendAetherTelemetry("maintenance_shown")
+                    }
+                }
+                sendAetherTelemetry("remote_config_applied")
+            } catch (_: Exception) {
+                // Cloud configuration is optional; the browser remains usable offline.
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+        sendAetherTelemetry("app_open")
+    }
+
+    private fun setAetherTelemetryEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("aether_telemetry_opt_in", enabled).apply()
+        toast(if (enabled) "Anonymous diagnostics enabled" else "Anonymous diagnostics disabled")
+        if (enabled) sendAetherTelemetry("app_open")
+        dismissToolbox()
     }
 
     override fun onPause() {
@@ -2652,7 +2739,21 @@ window.vxFeedErr=function(){
             Tool(23, "History", "Websites and searches") { dismissToolbox(); showHistory(false) },
             Tool(24, "Clear History", "Delete browsing data") { dismissToolbox(); showClearDialog() },
             Tool(21, "Reload", "Reload page") { dismissToolbox(); tabs[cur].reload() },
-            Tool(25, "Help & Feedback", "Message the developer") { dismissToolbox(); showHelp() }
+            Tool(25, "Help & Feedback", "Message the developer") { dismissToolbox(); showHelp() },
+            Tool(28, "Anonymous diagnostics", if (prefs.getBoolean("aether_telemetry_opt_in", false)) "Enabled · share basic usage events" else "Disabled · opt in to help improve Aether") {
+                val enabled = prefs.getBoolean("aether_telemetry_opt_in", false)
+                if (enabled) {
+                    AlertDialog.Builder(this).setTitle("Anonymous diagnostics")
+                        .setMessage("Turn off sharing basic app events with Aether Admin?")
+                        .setPositiveButton("Turn off") { _, _ -> setAetherTelemetryEnabled(false) }
+                        .setNegativeButton("Cancel", null).show()
+                } else {
+                    AlertDialog.Builder(this).setTitle("Anonymous diagnostics")
+                        .setMessage("Share only an app-scoped random ID, app version, Android platform and basic event type (such as app opened). No browsing history, URLs, searches or page content are collected.")
+                        .setPositiveButton("Opt in") { _, _ -> setAetherTelemetryEnabled(true) }
+                        .setNegativeButton("Not now", null).show()
+                }
+            }
         )
         populateToolboxPage("Aether Browser", "Quick tools & settings", tools, false)
         val width = minOf(resources.displayMetrics.widthPixels - dp(28), dp(390))
