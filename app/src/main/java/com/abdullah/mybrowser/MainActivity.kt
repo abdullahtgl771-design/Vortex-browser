@@ -378,6 +378,7 @@ class MainActivity : Activity() {
         applyNativeTheme()
         buildUi()
         syncAetherCloud()
+        sendAetherTelemetry("app_open")
         val launchUrl = intent?.data?.toString()
         if (!launchUrl.isNullOrBlank()) newTab(launchUrl) else restoreSession()
     }
@@ -420,6 +421,9 @@ class MainActivity : Activity() {
     }
 
     private fun syncAetherCloud() {
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong("aether_last_sync", 0L) < 5 * 60 * 1000L) return
+        prefs.edit().putLong("aether_last_sync", now).apply()
         Thread {
             var connection: HttpURLConnection? = null
             try {
@@ -488,7 +492,6 @@ class MainActivity : Activity() {
                 connection?.disconnect()
             }
         }.start()
-        sendAetherTelemetry("app_open")
     }
 
     private fun setAetherTelemetryEnabled(enabled: Boolean) {
