@@ -322,6 +322,9 @@ class MainActivity : Activity() {
 
     private var themeMode = "purple"
     private var mainFrame: FrameLayout? = null
+    private var appRoot: FrameLayout? = null
+    private var maintenanceLayer: FrameLayout? = null
+    private var maintenanceActive = false
     private var adblock = true
     private var desktop = false
     private var engineIdx = 0
@@ -384,6 +387,8 @@ class MainActivity : Activity() {
         loadDownloads()
         applyNativeTheme()
         buildUi()
+        maintenanceActive = prefs.getBoolean("aether_maintenance_active", false)
+        applyMaintenanceState(maintenanceActive, prefs.getString("aether_maintenance_message", "Aether Browser is temporarily under maintenance.") ?: "Aether Browser is temporarily under maintenance.")
         syncAetherCloud()
         sendAetherTelemetry("app_open")
         val launchUrl = intent?.data?.toString()
@@ -453,14 +458,12 @@ class MainActivity : Activity() {
                 val message = root.optString("maintenance_message", "Aether Browser is temporarily under maintenance.")
                 runOnUiThread {
                     refreshHomeIfVisible()
-                    if (maintenance && !isFinishing) {
-                        AlertDialog.Builder(this)
-                            .setTitle("Aether Browser maintenance")
-                            .setMessage(message)
-                            .setPositiveButton("OK", null)
-                            .show()
+                    val wasMaintenance = maintenanceActive
+                    if (!isFinishing) applyMaintenanceState(maintenance, message)
+                    if (maintenance && !wasMaintenance && !isFinishing) {
                         sendAetherTelemetry("maintenance_shown")
-                    } else if (!isFinishing) {
+                    }
+                    if (!maintenance && !isFinishing) {
                         val announcement = root.optJSONObject("announcement") ?: JSONObject()
                         val announcementId = announcement.optString("id", "")
                         if (announcementId.isNotBlank() && prefs.getString("aether_last_announcement", "") != announcementId) {
@@ -499,6 +502,118 @@ class MainActivity : Activity() {
                 connection?.disconnect()
             }
         }.start()
+    }
+
+    private fun createMaintenanceLayer(): FrameLayout {
+        val layer = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(8, 7, 15))
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            elevation = dp(40).toFloat()
+        }
+        val backdrop = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(25, 16, 48), Color.rgb(8, 7, 15), Color.rgb(13, 10, 27))
+            )
+        }
+        layer.addView(backdrop, FrameLayout.LayoutParams(mp, mp))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(36), dp(28), dp(36))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(26), dp(30), dp(26), dp(30))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(235, 35, 27, 58), Color.argb(238, 17, 15, 28))
+            ).apply {
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.argb(65, 190, 164, 255))
+            }
+        }
+        val logoId = resources.getIdentifier("logo", "drawable", packageName)
+        if (logoId != 0) {
+            val logo = ImageView(this).apply {
+                setImageResource(logoId)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            card.addView(logo, LinearLayout.LayoutParams(dp(82), dp(82)).apply { bottomMargin = dp(24) })
+        }
+        val tag = TextView(this).apply {
+            text = "AETHER BROWSER  •  SERVICE NOTICE"
+            textSize = 10f
+            letterSpacing = 0.16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(184, 157, 255))
+        }
+        card.addView(tag, lp(mp, wc))
+        val title = TextView(this).apply {
+            text = "UNDER\\nMAINTENANCE"
+            textSize = 31f
+            letterSpacing = 0.035f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(14))
+        }
+        card.addView(title, lp(mp, wc))
+        val line = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.TRANSPARENT, Color.rgb(164, 125, 255), Color.TRANSPARENT)
+            )
+        }
+        card.addView(line, LinearLayout.LayoutParams(dp(112), dp(2)).apply { bottomMargin = dp(20) })
+        val message = TextView(this).apply {
+            tag = "maintenance-message"
+            text = "Aether Browser is temporarily under maintenance. Please try again soon."
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(213, 207, 229))
+            setLineSpacing(dp(5).toFloat(), 1f)
+        }
+        card.addView(message, lp(mp, wc))
+        val footer = TextView(this).apply {
+            text = "WE'LL BE BACK SHORTLY"
+            textSize = 10f
+            letterSpacing = 0.18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(151, 139, 177))
+            setPadding(0, dp(28), 0, 0)
+        }
+        card.addView(footer, lp(mp, wc))
+        content.addView(card, LinearLayout.LayoutParams(mp, wc))
+        layer.addView(content, FrameLayout.LayoutParams(mp, mp))
+        return layer
+    }
+
+    private fun applyMaintenanceState(enabled: Boolean, message: String) {
+        maintenanceActive = enabled
+        prefs.edit()
+            .putBoolean("aether_maintenance_active", enabled)
+            .putString("aether_maintenance_message", message)
+            .apply()
+        val layer = maintenanceLayer ?: return
+        val label = layer.findViewWithTag<TextView>("maintenance-message")
+        label?.text = message.ifBlank { "Aether Browser is temporarily under maintenance. Please try again soon." }
+        if (enabled) {
+            layer.visibility = View.VISIBLE
+            layer.bringToFront()
+            layer.alpha = 0f
+            layer.animate().cancel()
+            layer.animate().alpha(1f).setDuration(260).setInterpolator(DecelerateInterpolator(1.4f)).start()
+        } else {
+            layer.animate().cancel()
+            layer.animate().alpha(0f).setDuration(180).withEndAction {
+                layer.visibility = View.GONE
+                layer.alpha = 1f
+            }.start()
+        }
     }
 
     private fun setAetherTelemetryEnabled(enabled: Boolean) {
@@ -543,6 +658,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (maintenanceActive) return
         if (fsView != null) {
             exitFullscreen()
             return
@@ -1771,7 +1887,10 @@ class MainActivity : Activity() {
         frame.addView(main, FrameLayout.LayoutParams(mp, mp))
         frame.addView(overlay, FrameLayout.LayoutParams(mp, mp))
         buildFullscreenUi(frame)
+        appRoot = frame
         setContentView(frame)
+        maintenanceLayer = createMaintenanceLayer()
+        frame.addView(maintenanceLayer, FrameLayout.LayoutParams(mp, mp))
     }
 
     private fun updateToolbar(u: String?) {
@@ -1808,13 +1927,15 @@ class MainActivity : Activity() {
         overlay.addView(v, FrameLayout.LayoutParams(mp, mp))
         overlay.visibility = View.VISIBLE
         if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
+        v.animate().cancel()
         v.alpha = 0f
         v.pivotX = resources.displayMetrics.widthPixels.toFloat()
         v.pivotY = 0f
-        v.translationY = dp(10).toFloat()
-        v.scaleX = 0.96f
-        v.scaleY = 0.96f
-        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        v.translationY = dp(18).toFloat()
+        v.scaleX = 0.94f
+        v.scaleY = 0.94f
+        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setDuration(260).setInterpolator(DecelerateInterpolator(1.6f)).start()
     }
 
     private fun closeOverlay() {
@@ -1823,7 +1944,9 @@ class MainActivity : Activity() {
         val gen = ++overlayGen
         val child = overlay.getChildAt(0)
         if (child == null) { overlay.visibility = View.GONE; return }
-        child.animate().alpha(0f).translationY(dp(14).toFloat()).scaleX(0.98f).scaleY(0.98f).setDuration(160).withEndAction {
+        child.animate().cancel()
+        child.animate().alpha(0f).translationY(dp(18).toFloat()).scaleX(0.96f).scaleY(0.96f)
+            .setDuration(190).setInterpolator(DecelerateInterpolator(1.2f)).withEndAction {
             if (gen == overlayGen) {
                 overlay.visibility = View.GONE
                 overlay.removeAllViews()
@@ -2829,10 +2952,20 @@ window.vxFeedErr=function(){
     }
 
     private fun dismissToolbox() {
-        toolboxPopup?.dismiss()
-        toolboxPopup = null
-        toolboxContent = null
-        if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+        val popup = toolboxPopup
+        if (popup != null && popup.isShowing) {
+            val panel = popup.contentView
+            panel.animate().cancel()
+            panel.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f)
+                .translationX(dp(10).toFloat()).translationY(-dp(6).toFloat())
+                .setDuration(170).setInterpolator(DecelerateInterpolator(1.4f))
+                .withEndAction { if (toolboxPopup === popup) popup.dismiss() }.start()
+        } else {
+            popup?.dismiss()
+            toolboxPopup = null
+            toolboxContent = null
+            if (Build.VERSION.SDK_INT >= 31) mainFrame?.setRenderEffect(null)
+        }
     }
 
     private fun populateToolboxPage(title: String, subtitle: String, tools: List<Tool>, showBack: Boolean) {
